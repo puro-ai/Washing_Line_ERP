@@ -1,3 +1,22 @@
+// Serialize session initialization outside the auth callback.
+let sessionQueue=Promise.resolve(), pendingUser=null, pendingTask=null, loadedUser=null;
+function queueSession(session){
+  const id=session?.user?.id||null;
+  if(id && pendingUser===id && pendingTask)return pendingTask;
+  if(id && loadedUser===id && $('authScreen').style.display==='none')return Promise.resolve();
+  pendingUser=id;
+  const task=sessionQueue.catch(()=>{}).then(async()=>{
+    if(!id)loadedUser=null;
+    if(id && loadedUser===id && $('authScreen').style.display==='none')return;
+    if(id)$('loginError').textContent='';
+    await handleSession(session);
+    loadedUser=id && $('authScreen').style.display==='none'?id:null;
+  });
+  pendingTask=task;sessionQueue=task;
+  task.finally(()=>{if(pendingTask===task){pendingTask=null;pendingUser=null}}).catch(()=>{});
+  return task;
+}
+
 // APP BOOTSTRAP — navigation, authentication UI, sidebar and module initialization
 document.querySelectorAll('.nav button').forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b===btn));
@@ -91,32 +110,18 @@ $('signOutButton').onclick=async()=>{
   ['loginPassword','registerPassword','registerConfirm'].forEach(id=>{if($(id))$(id).value=''});
 };
 
-initProductionModule();
-initDeliveryModule();
-initAdministratorModule();
-
-$('pDate').value=today();
-$('dDate').value=today();
-renderAll();
-
-// Serialize session initialization outside the auth callback.
-let sessionQueue=Promise.resolve(), pendingUser=null, pendingTask=null, loadedUser=null;
-function queueSession(session){
-  const id=session?.user?.id||null;
-  if(id && pendingUser===id && pendingTask)return pendingTask;
-  if(id && loadedUser===id && $('authScreen').style.display==='none')return Promise.resolve();
-  pendingUser=id;
-  const task=sessionQueue.catch(()=>{}).then(async()=>{
-    if(!id)loadedUser=null;
-    if(id && loadedUser===id && $('authScreen').style.display==='none')return;
-    if(id)$('loginError').textContent='';
-    await handleSession(session);
-    loadedUser=id && $('authScreen').style.display==='none'?id:null;
-  });
-  pendingTask=task;sessionQueue=task;
-  task.finally(()=>{if(pendingTask===task){pendingTask=null;pendingUser=null}}).catch(()=>{});
-  return task;
+try {
+  initProductionModule();
+  initDeliveryModule();
+  initAdministratorModule();
+  $('pDate').value=today();
+  $('dDate').value=today();
+  renderAll();
+}catch(err){
+  console.error('Workspace initialization failed:',err);
+  $('loginError').textContent='Workspace initialization: '+(err?.message||String(err));
 }
+
 cloud.auth.onAuthStateChange((event,session)=>{
   if(event==='TOKEN_REFRESHED'||event==='USER_UPDATED'||event==='PASSWORD_RECOVERY')return;
   setTimeout(()=>queueSession(session).catch(err=>{$('loginError').textContent=err?.message||String(err)}),0);
