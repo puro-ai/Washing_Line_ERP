@@ -34,3 +34,16 @@ main{min-width:0;padding:20px}.tab{display:none}.tab.active{display:block}.grid{
 
 /* Ensure hidden authentication forms never overlay one another. */
 #authScreen form[hidden]{display:none!important}
+
+.password-dialog { width: min(460px, calc(100% - 30px)); }
+.password-dialog .field { margin-bottom: 12px; }
+.password-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.password-options input { width: auto; }
+.password-actions { justify-content: flex-end; }
+.workspace.sidebar-collapsed #changeMyPassword::before { content: '⚿'; }
+@media (max-width: 700px) {
+  .sidebar-account { display: block; padding-top: 6px; margin-top: 5px; }
+  .sidebar-account .user-box { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  .sidebar-account .btn, .workspace.sidebar-collapsed .sidebar-account .btn { width: auto; font-size: inherit; }
+  .workspace.sidebar-collapsed .sidebar-account .btn::before { content: none; }
+}

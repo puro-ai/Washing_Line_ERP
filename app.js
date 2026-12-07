@@ -7,6 +7,7 @@ function queueSession(session){
   pendingUser=id;
   const task=sessionQueue.catch(()=>{}).then(async()=>{
     if(!id)loadedUser=null;
+    if(id && passwordChangeRequired)return;
     if(id && loadedUser===id && $('authScreen').style.display==='none')return;
     if(id)$('loginError').textContent='';
     await handleSession(session);
@@ -45,6 +46,12 @@ if(notesButton&&notesDialog){
 
 $('showLogin').onclick=()=>switchAuth('login');
 $('showRegister').onclick=()=>switchAuth('register');
+try {
+  if (sessionStorage.getItem('fgmsPasswordChanged')) {
+    sessionStorage.removeItem('fgmsPasswordChanged');
+    $('loginError').textContent = 'Password changed. Sign in with your new password.';
+  }
+} catch {}
 
 $('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -53,10 +60,16 @@ $('loginForm').addEventListener('submit',async e=>{
   $('loginError').textContent='';
   try {
     const {data,error}=await cloud.auth.signInWithPassword({email:$('loginEmail').value.trim(),password:$('loginPassword').value});
-    if(error)throw error;
+    if(error) {
+      if (error.status >= 500) {
+        throw new Error('Sign-in could not be completed. If you are using a temporary password, contact an Administrator.');
+      }
+      throw error;
+    }
     if(!data?.session)throw new Error('No login session received.');
     $('loginButton').textContent='Loading workspace…';
     await queueSession(data.session);
+    $('loginPassword').value='';
   }catch(err){$('loginError').textContent=err?.message||String(err)}
   finally{$('loginButton').disabled=false;$('loginButton').textContent='Sign In'}
 });
