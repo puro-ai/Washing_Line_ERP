@@ -1,11 +1,59 @@
 (() => {
-const LIMIT_MS=5*60*1000, WARNING_MS=30*1000;
-let lastActivity=Date.now(),tick=null,warningShown=false;
-function reset(){if(!currentProfile)return;lastActivity=Date.now();warningShown=false;const w=document.getElementById('sessionWarning');if(w)w.classList.remove('show')}
-function clearPasswordFields(){['loginPassword','registerPassword','registerConfirm'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=''})}
-async function expire(){if(!currentProfile)return;clearPasswordFields();try{await cloud.auth.signOut()}finally{clearPasswordFields();const w=document.getElementById('sessionWarning');if(w)w.classList.remove('show')}}
-function check(){if(!currentProfile)return;const idle=Date.now()-lastActivity,remain=LIMIT_MS-idle;if(remain<=0)return expire();if(remain<=WARNING_MS){warningShown=true;const w=document.getElementById('sessionWarning'),c=document.getElementById('sessionCountdown');if(w)w.classList.add('show');if(c)c.textContent=Math.max(1,Math.ceil(remain/1000))}else if(warningShown){const w=document.getElementById('sessionWarning');if(w)w.classList.remove('show');warningShown=false}}
-function start(){lastActivity=Date.now();clearInterval(tick);tick=setInterval(check,1000)}
-// Only clicks/taps and keyboard input count as user activity. Mouse movement and scrolling do not.
-document.addEventListener('click',reset,true);document.addEventListener('keydown',reset,true);window.addEventListener('fgms:profile',start);document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('staySignedIn');if(b)b.onclick=reset});
+  const LIMIT_MS = 5 * 60 * 1000;
+  const WARNING_MS = 30 * 1000;
+  let lastActivity = Date.now();
+  let tick;
+  let signingOut = false;
+  const warning = $('sessionWarning');
+  const dialogWarning = $('passwordIdleWarning');
+
+  function hideWarning() {
+    warning.classList.remove('show');
+    dialogWarning.hidden = true;
+  }
+
+  function reset() {
+    if (!currentProfile && !passwordChangeRequired) return;
+    lastActivity = Date.now();
+    hideWarning();
+  }
+
+  async function expire() {
+    if (signingOut) return;
+    signingOut = true;
+    try {
+      for (const id of ['loginPassword', 'registerPassword', 'registerConfirm']) $(id).value = '';
+      hideWarning();
+      await handleSession(null);
+      await cloud.auth.signOut();
+    } finally {
+      signingOut = false;
+    }
+  }
+
+  function check() {
+    if (!currentProfile && !passwordChangeRequired) return;
+    const remaining = LIMIT_MS - (Date.now() - lastActivity);
+    if (remaining <= 0) {
+      expire().catch(() => {});
+      return;
+    }
+    const show = remaining <= WARNING_MS;
+    warning.classList.toggle('show', show && !passwordDialog.open);
+    dialogWarning.hidden = !show || !passwordDialog.open;
+    if (show) $('sessionCountdown').textContent = Math.ceil(remaining / 1000);
+  }
+
+  function start() {
+    reset();
+    clearInterval(tick);
+    tick = setInterval(check, 1000);
+  }
+
+  // Only clicks/taps and keyboard input count as user activity.
+  document.addEventListener('click', reset, true);
+  document.addEventListener('keydown', reset, true);
+  window.addEventListener('fgms:profile', start);
+  window.addEventListener('fgms:password-required', start);
+  $('staySignedIn').onclick = reset;
 })();

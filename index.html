@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#6f4e37" />
 <title>Glowmore FGMS Cloud — Build 4.6.0 Development</title>
 <link rel="manifest" href="manifest.json" />
-<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="app.css?v=4.6.0" />
 <link rel="stylesheet" href="qc.css" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -44,7 +44,7 @@
     </form>
   </div>
 </div>
-<div class="app">
+<div class="app" id="erpApp" hidden>
 <header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.0 Development</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
 <div class="workspace">
 <aside class="sidebar">
@@ -79,6 +79,7 @@
   <div class="sidebar-account">
     <div id="userBox" class="user-box">
       <div class="account-summary"><div class="account-avatar" id="accountAvatar">U</div><div class="account-text"><strong id="currentUserName">—</strong><span id="currentRole" class="role-pill">—</span></div></div>
+      <button id="changeMyPassword" class="btn ghost" type="button" title="Change My Password">Change My Password</button>
       <button id="signOutButton" class="btn ghost" type="button">Sign Out</button>
     </div>
   </div>
@@ -171,16 +172,57 @@
 <div id="auditTable"><div class="empty">Loading audit log…</div></div></div></section>
 </main></div></div>
 
+<dialog id="passwordDialog" class="developer-dialog password-dialog" aria-labelledby="passwordTitle">
+  <h2 id="passwordTitle">Change My Password</h2>
+  <p id="passwordInstructions"></p>
+  <p id="passwordIdleWarning" class="notice warn" role="status" hidden>Session expiring soon. Interact with this form to stay signed in.</p>
+  <form id="passwordForm">
+    <div class="field" id="currentPasswordField">
+      <label for="currentPassword">Current password</label>
+      <input id="currentPassword" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="field">
+      <label id="newPasswordLabel" for="newPassword">New password</label>
+      <input id="newPassword" type="password" autocomplete="new-password" required aria-describedby="passwordRules">
+      <small id="passwordRules">At least 8 characters and at most 72 UTF-8 bytes.</small>
+    </div>
+    <div class="field">
+      <label for="confirmNewPassword">Confirm password</label>
+      <input id="confirmNewPassword" type="password" autocomplete="new-password" required>
+    </div>
+    <div class="password-options">
+      <label><input id="showPasswords" type="checkbox"> Show passwords</label>
+      <button id="generatePassword" class="btn ghost" type="button" hidden>Generate temporary password</button>
+    </div>
+    <div id="passwordMessage" class="auth-error" role="alert"></div>
+    <div class="row-actions password-actions">
+      <button id="passwordSubmit" class="btn primary" type="submit">Change password</button>
+      <button id="passwordCancel" class="btn ghost" type="button">Cancel</button>
+    </div>
+  </form>
+  <div id="passwordResetComplete" hidden>
+    <div class="field">
+      <label for="issuedTemporaryPassword">Temporary password</label>
+      <input id="issuedTemporaryPassword" type="password" readonly autocomplete="off">
+    </div>
+    <div class="password-options">
+      <label><input id="showIssuedPassword" type="checkbox"> Show password</label>
+      <button class="btn primary" id="passwordDone" type="button">Done</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="sessionWarning" class="session-warning" role="dialog" aria-modal="true"><div class="session-card"><h3>Session expiring soon</h3><p>No mouse/touch click or keyboard input has been detected. You will be signed out in <strong id="sessionCountdown">30</strong> seconds.</p><button class="btn primary" id="staySignedIn" type="button">Stay Signed In</button></div></div>
 
 
-<script src="fgms-core.js"></script>
+<script src="fgms-core.js?v=4.6.0"></script>
 <script src="inventory.js"></script>
 <script src="production.js?v=4.5.6"></script>
 <script src="delivery.js"></script>
-<script src="administrator.js"></script>
+<script src="administrator.js?v=4.6.0"></script>
 <script src="qc.js"></script>
-<script src="session-timeout.js"></script>
-<script src="app.js?v=4.5.6"></script>
+<script src="password-management.js?v=4.6.0"></script>
+<script src="session-timeout.js?v=4.6.0"></script>
+<script src="app.js?v=4.6.0"></script>
 </body>
 </html>
