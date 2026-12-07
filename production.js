@@ -88,3 +88,8 @@ function initProductionModule(){
 
   ['prodFilterDate','prodFilterCustomer'].forEach(id=>$(id).addEventListener('input',renderProduction));
 }
+
+function renderSettings(){
+  $('customerList').innerHTML=state.customers.map(c=>`<div class="list-row"><strong>${esc(c.name)}</strong><div class="row-actions"><button class="icon-btn" onclick="renameCustomer('${esc(c.id)}')">Edit</button><button class="icon-btn" onclick="removeCustomer('${esc(c.id)}')">Delete</button></div></div>`).join('')||'<div class="empty">No customers yet.</div>';
+  $('weightList').innerHTML=state.weights.map(w=>`<div class="list-row"><strong>${fmt(w.weight_kg)} kg</strong><div class="row-actions"><button class="icon-btn" onclick="renameWeight('${esc(w.id)}')">Edit</button><button class="icon-btn" onclick="removeWeight('${esc(w.id)}')">Delete</button></div></div>`).join('')||'<div class="empty">No weights yet.</div>';
+}
