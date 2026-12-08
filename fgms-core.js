@@ -9,7 +9,9 @@ function customerById(id){return state.customers.find(x=>x.id===id)}
 function weightById(id){return state.weights.find(x=>x.id===id)}
 function productionView(r){return {...r,customer:customerById(r.customer_id)?.name||'Unknown',weight:n(weightById(r.weight_id)?.weight_kg)}}
 function allowedFor(role,el){return (el.dataset.roles||'admin,production,store').split(',').includes(role)}
-function activateFirstAllowed(role){const btn=[...document.querySelectorAll('.nav button')].find(b=>allowedFor(role,b));if(btn)btn.click()}
+function activateFirstAllowed(){
+  document.querySelector('.nav-group:not([hidden]) button:not([hidden])')?.click();
+}
 function setAdministratorVisibility(isAdmin){
   $('administratorNav').hidden=!isAdmin;
   document.querySelectorAll('[data-admin-only]').forEach(tab=>tab.hidden=!isAdmin);
@@ -22,8 +24,12 @@ function setAdministratorVisibility(isAdmin){
 function applyRoleUI(role){
   setAdministratorVisibility(role==='admin');
   document.querySelectorAll('.nav button[data-roles]').forEach(b=>b.hidden=!allowedFor(role,b));
+  document.querySelectorAll('.nav-group').forEach(group=>{
+    group.hidden=group.getAttribute('aria-hidden')==='true'
+      || !group.querySelector('button:not([hidden])');
+  });
   const active=document.querySelector('.nav button.active');
-  if(!active||active.hidden)activateFirstAllowed(role);
+  if(!active||active.closest('[hidden]'))activateFirstAllowed();
 }
 function optionCustomers(value='',empty='Select customer'){return `<option value="">${empty}</option>`+state.customers.map(x=>`<option value="${x.id}" ${x.id===value?'selected':''}>${esc(x.name)}</option>`).join('')}
 function optionWeights(value='',empty='Select weight'){return `<option value="">${empty}</option>`+state.weights.map(x=>`<option value="${x.id}" ${x.id===value?'selected':''}>${fmt(x.weight_kg)} kg</option>`).join('')}
