@@ -34,3 +34,5 @@ main{min-width:0;padding:20px}.tab{display:none}.tab.active{display:block}.grid{
 
 /* Ensure hidden authentication forms never overlay one another. */
 #authScreen form[hidden]{display:none!important}
+
+.nav [hidden], .tab[hidden]{display:none!important}

@@ -19,6 +19,7 @@ function queueSession(session){
 
 // APP BOOTSTRAP — navigation, authentication UI, sidebar and module initialization
 document.querySelectorAll('.nav button').forEach(btn=>btn.onclick=()=>{
+  if(!currentProfile||btn.hidden||!allowedFor(currentProfile.role,btn))return;
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b===btn));
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.id===btn.dataset.tab));
   if(btn.dataset.tab==='audit'&&currentProfile?.role==='admin')loadAudit();
