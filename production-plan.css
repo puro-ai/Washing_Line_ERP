@@ -29,3 +29,19 @@
 .plan-downtime-list li{margin:8px 0}
 #plan-management [hidden],.plan-dialog [hidden],#plan-dashboard [hidden]{display:none!important}
 @media(max-width:650px){.plan-fields{grid-template-columns:1fr}}
+
+.plan-current-myt{font-weight:700;color:#263f58}
+.plan-week{grid-template-columns:92px repeat(7,minmax(0,1fr))}
+.plan-calendar{min-width:720px}
+.plan-line-label{display:flex;flex-direction:column;gap:2px;line-height:1.15}
+.plan-line-label span{font-size:12px;font-weight:700}
+.plan-shift-day{color:#783b00}
+.plan-shift-night{color:#46226f}
+.plan-wl1{background:#d7ebff;border-color:#77a8db}
+.plan-wl2{background:#d6f2df;border-color:#69a381}
+.plan-stop{background:#ffdedc;border-color:#d88983}
+.plan-legend span{border-width:1px;border-style:solid}
+.plan-day-today{color:#174a79;box-shadow:inset 0 0 0 2px #2e6caa}
+.plan-today-label{display:inline-block;margin-left:4px;font-size:11px;vertical-align:middle}
+.plan-day-current-column{box-shadow:inset 2px 0 #b1cee9,inset -2px 0 #b1cee9}
+.plan-bar{white-space:normal;overflow-wrap:anywhere}

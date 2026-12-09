@@ -1,9 +1,14 @@
 const planRoles = ['admin', 'supervisor', 'production'];
 const planMonths = new Map();
-const planCustomerColors = ['#eee3fa', '#ffe9db', '#fff2cf', '#e4f2ef', '#f8e3ed', '#e6ebff'];
+const planCustomerColors = ['#e6d6fa', '#ffdab8', '#f8edaa', '#d6f0e2', '#f1cfe4', '#d7e6fb'];
 const planDateFormat = new Intl.DateTimeFormat('en-MY', {
   timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit'
 });
+const planClockFormat = new Intl.DateTimeFormat('en-MY', {
+  timeZone:'Asia/Kuala_Lumpur', weekday:'short', day:'numeric', month:'short',
+  year:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+});
+const planShiftLabel = shift => shift ? shift + ' Shift' : 'Unassigned';
 let planProfile, planChannel, planRefreshTimer, editingPlan, selectedPlan;
 let planLoadVersion = 0;
 
@@ -66,13 +71,17 @@ function startProductionPlanning(profile) {
   $('plan-new').hidden = !canManagePlans();
   showPlanList();
   document.querySelector('.nav button[data-tab="plan-dashboard"]').click();
+  updatePlanClock();
   void loadProductionPlans();
   planChannel = cloud.channel('production-planning-' + profile.id)
     .on('postgres_changes', {event:'*', schema:'public', table:'production_plans'}, loadProductionPlans)
     .on('postgres_changes', {event:'*', schema:'public', table:'production_plan_downtime'}, loadProductionPlans)
     .subscribe();
   planRefreshTimer = setInterval(() => {
-    if (!document.hidden) void loadProductionPlans();
+    if (!document.hidden) {
+      updatePlanClock();
+      void loadProductionPlans();
+    }
   }, 15000);
 }
 
@@ -89,7 +98,7 @@ async function loadProductionPlans() {
       const [plans, downtime] = await Promise.all([
         cloud.from('production_plans').select('*').is('deleted_at', null).lte('start_date', last).gte('end_date', first)
           .order('start_date').order('id'),
-        cloud.from('production_plan_downtime').select('*,production_plans!inner(line,customer)')
+        cloud.from('production_plan_downtime').select('*,production_plans!inner(line,customer,shift)')
           .is('production_plans.deleted_at', null)
           .lt('started_at', until + 'T00:00:00+08:00')
           .or('ended_at.is.null,ended_at.gt.' + from + 'T00:00:00+08:00').order('started_at')
@@ -167,30 +176,36 @@ function renderPlanCalendar(month, data) {
     html += '<div class="plan-week"><span></span>';
     for (const day of dates) {
       const style = day.slice(0, 7) !== month ? ' plan-outside' : day === today ? ' plan-day-today' : '';
-      html += '<span class="plan-day' + style + '">' + Number(day.slice(8)) + '</span>';
+      html += '<span class="plan-day' + style + '">' + Number(day.slice(8)) + (day === today ? '<span class="plan-today-label">Today</span>' : '') + '</span>';
     }
-    for (const lane of (line ? [line] : ['WL1','WL2'])) {
+    const lanes = (line ? [line] : ['WL1','WL2']).flatMap(lane =>
+      ['Day','Night',null].map(shift => ({lane,shift})));
+    for (const {lane,shift} of lanes) {
       const events = [];
-      for (const plan of plans.filter(p => p.line === lane)) {
+      for (const plan of plans.filter(p => p.line === lane && (p.shift || null) === shift)) {
         const occupied = dates.map((day, i) => day >= plan.start_date && day <= plan.end_date && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
         events.push({start:occupied[0], end:occupied.at(-1), id:plan.id, style:planLineClass(lane),
           content:planCustomerChip(plan.customer) + ' · ' + esc(plan.material) + ' · ' + fmt(plan.loading_mt) + ' MT',
-          title:plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + ' MT loading'});
+          title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + ' MT loading'});
       }
-      for (const stop of downtime.filter(d => d.production_plans.line === lane)) {
+      for (const stop of downtime.filter(d => d.production_plans.line === lane && (d.production_plans.shift || null) === shift)) {
         const start = planLocalDate(new Date(stop.started_at));
         const finish = stop.ended_at ? planLocalDate(new Date(new Date(stop.ended_at).getTime() - 1)) : today;
         const occupied = dates.map((day, i) => day >= start && day <= finish && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
-        const label = stop.ended_at ? 'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h' : 'Downtime · Ongoing';
+        const label = !stop.ended_at ? 'Downtime · Ongoing' : stop.start_date_only ? 'Downtime' :
+          'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h';
         events.push({start:occupied[0], end:occupied.at(-1), id:stop.plan_id, style:'plan-stop', content:label, title:label + ' · ' + stop.reason});
       }
+      if (!shift && !events.length) continue;
+      const shiftClass = shift === 'Day' ? 'plan-shift-day' : shift === 'Night' ? 'plan-shift-night' : '';
       for (const [index, track] of calculatePlanTracks(events).entries()) {
         row++;
-        html += '<span class="plan-line-label" style="grid-row:' + row + ';grid-column:1">' + (index === 0 ? lane : '') + '</span>';
+        html += '<span class="plan-line-label" style="grid-row:' + row + ';grid-column:1">' + (index === 0 ? '<strong>' + lane + '</strong><span class="' + shiftClass + '">' + planShiftLabel(shift) + '</span>' : '') + '</span>';
         for (let column = 2; column <= 8; column++) {
-          html += '<span class="plan-day" style="grid-row:' + row + ';grid-column:' + column + '"></span>';
+          const current = dates[column - 2] === today ? ' plan-day-current-column' : '';
+          html += '<span class="plan-day' + current + '" style="grid-row:' + row + ';grid-column:' + column + '"></span>';
         }
         for (const event of track) {
           html += '<button type="button" class="plan-bar ' + event.style + '" style="grid-row:' + row +
@@ -265,7 +280,7 @@ async function saveProductionPlan(event) {
     const values = Object.fromEntries(new FormData(form));
     for (const key of ['customer','material','remarks']) values[key] = values[key].trim().toUpperCase();
     if (values.end_date < values.start_date) throw new Error('End Date must be on or after Start Date.');
-    values.shift ||= null;
+    if (!['Day','Night'].includes(values.shift)) throw new Error('Select Day Shift or Night Shift.');
     const month = values.start_date.slice(0, 7);
     if (editingPlan) {
       await updateProductionPlan(editingPlan, {...values, start_time:null, end_time:null});
@@ -314,11 +329,11 @@ async function openPlanDetails(id) {
     const statusOptions = ['Scheduled','In Progress','Completed'].map(status => '<option' +
       (plan.status === status ? ' selected' : '') + '>' + status + '</option>').join('');
     const downtime = stops.data.map(stop => '<li><strong>' + esc(stop.reason) + '</strong> · ' +
-      esc(planLocalTimestamp(stop.started_at)) + ' – ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
+      esc(planLocalDate(new Date(stop.started_at))) + ' – ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
         'Ongoing <button class="icon-btn" type="button" data-stop-id="' + esc(stop.id) + '">End Now</button>') + '</li>').join('');
     $('plan-detail-body').innerHTML = '<p><strong>' + esc(plan.line) + ' · ' + esc(plan.customer) + ' · ' +
       esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) +
-      ' – ' + esc(plan.end_date) + ' · ' + esc(plan.shift || 'Any shift') + '</p><p>' +
+      ' – ' + esc(plan.end_date) + ' · ' + esc(planShiftLabel(plan.shift)) + '</p><p>' +
       fmt(plan.loading_mt) + ' MT loading · ' + fmt(plan.target_fg_mt) + ' MT target FG · ' + esc(plan.status) + '</p><p>' + esc(plan.remarks) + '</p>' +
       (editable ? '<form id="plan-progress-form"><div class="plan-fields"><label>Status <select name="status">' + statusOptions +
         '</select></label><label>Actual Loading (MT) <input type="number" name="actual_loading_mt" min="0" max="9999999.999" step=".001" value="' +
@@ -326,7 +341,7 @@ async function openPlanDetails(id) {
         esc(plan.actual_fg_mt ?? '') + '"></label></div><div class="actions"><button class="btn primary" type="submit">Save Progress</button>' + edit + cancel +
         '</div></form>' : '<p>Actual loading: ' + (plan.actual_loading_mt ?? '—') + ' MT · Actual FG: ' + (plan.actual_fg_mt ?? '—') + ' MT</p>') +
       cancelledActions + '<h3>Downtime</h3>' + (downtime ? '<ul class="plan-downtime-list">' + downtime + '</ul>' : '<p>No downtime recorded.</p>') +
-      (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="datetime-local" required></label>' +
+      (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="date" required></label>' +
         '<label>Ended (MYT, optional) <input name="ended_at" type="datetime-local"></label><label class="plan-field-wide">Reason <input name="reason" maxlength="300" required data-plan-uppercase></label></div>' +
         '<div class="actions"><button class="btn ghost" type="submit">Record Downtime</button></div></form>' : '');
     planSetMessage('plan-detail-notice', '');
@@ -365,14 +380,13 @@ async function openPlanDetails(id) {
     });
     const downtimeForm = $('plan-downtime-form');
     if (downtimeForm) {
-      const now = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
-      downtimeForm.elements.started_at.value = now;
+      downtimeForm.elements.started_at.value = planLocalDate();
       downtimeForm.addEventListener('submit', event => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(downtimeForm));
         void runPlanDetailAction(event.submitter, id, async () => {
           const {error} = await cloud.from('production_plan_downtime').insert({
-            plan_id:id, started_at:data.started_at + '+08:00',
+            plan_id:id, started_at:data.started_at + 'T00:00:00+08:00', start_date_only:true,
             ended_at:data.ended_at ? data.ended_at + '+08:00' : null, reason:data.reason.trim().toUpperCase()
           });
           if (error) throw error;
@@ -439,4 +453,18 @@ for (const id of ['plan-line','plan-customer','plan-list-line','plan-list-custom
 for (const [id, offset] of [['plan-prev',-1],['plan-next',1]]) $(id).addEventListener('click', () => {
   $('plan-month').value = planShiftMonth($('plan-month').value, offset);
   void loadProductionPlans();
+});
+
+function updatePlanClock() {
+  const now = new Date();
+  const clock = $('plan-current-myt');
+  clock.dateTime = now.toISOString();
+  clock.textContent = planClockFormat.format(now) + ' MYT';
+}
+
+$('plan-today').addEventListener('click', async () => {
+  updatePlanClock();
+  $('plan-month').value = planLocalDate().slice(0, 7);
+  await loadProductionPlans();
+  $('plan-calendar').querySelector('.plan-day-today')?.scrollIntoView({block:'nearest', inline:'nearest'});
 });

@@ -4,10 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="theme-color" content="#6f4e37" />
-<title>Glowmore FGMS Cloud — Build 4.6.7</title>
+<title>Glowmore FGMS Cloud — Build 4.6.8</title>
 <link rel="manifest" href="manifest.json" />
-<link rel="stylesheet" href="app.css?v=4.6.7" />
-<link rel="stylesheet" href="production-plan.css?v=4.6.7" />
+<link rel="stylesheet" href="app.css?v=4.6.8" />
+<link rel="stylesheet" href="production-plan.css?v=4.6.8" />
 <link rel="stylesheet" href="qc.css" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -46,7 +46,7 @@
   </div>
 </div>
 <div class="app">
-<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.7</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
+<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.8</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
 <div class="workspace">
 <aside class="sidebar">
   <button id="sidebarToggle" class="sidebar-toggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">‹</button>
@@ -88,7 +88,7 @@
     </div>
   </div>
 </aside>
-<main><div class="cloud-banner developer-banner"><span>Build 4.6.7: Date-based planning and cancelled plan actions.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
+<main><div class="cloud-banner developer-banner"><span>Build 4.6.8: Day and night shift calendar.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
 <dialog id="developerNotesDialog" class="developer-dialog" aria-labelledby="developerNotesTitle">
 <div class="developer-dialog-heading"><h2 id="developerNotesTitle">💡 Developer Notes</h2><button id="closeDeveloperNotes" class="btn ghost" type="button" aria-label="Close Developer Notes">✕</button></div>
 <h3>1. Re-sort Fail Bags to Pass</h3>
@@ -100,10 +100,11 @@
 </dialog>
 <section id="plan-dashboard" class="tab active">
   <div class="card">
-    <div class="section-title"><h2>Production Calendar</h2></div>
+    <div class="section-title"><h2>Production Calendar</h2><time id="plan-current-myt" class="plan-current-myt"></time></div>
     <div class="plan-toolbar">
       <button id="plan-prev" class="btn ghost" aria-label="Previous month">‹</button>
       <label>Month <input type="month" id="plan-month"></label>
+      <button id="plan-today" type="button" class="btn secondary">Today</button>
       <button id="plan-next" class="btn ghost" aria-label="Next month">›</button>
       <label>Line <select id="plan-line"><option value="">All lines</option><option>WL1</option><option>WL2</option></select></label>
       <label>Customer <select id="plan-customer"><option value="">All customers</option></select></label>
@@ -129,7 +130,7 @@
         <label>Start Date <input name="start_date" type="date" required></label>
         <label>End Date <input name="end_date" type="date" required></label>
         <label>Material <input name="material" maxlength="120" required data-plan-uppercase></label>
-        <label>Shift (Optional) <select name="shift"><option value="">Any shift</option><option>Day</option><option>Night</option></select></label>
+        <label>Shift <select name="shift" required><option value="">Select shift</option><option value="Day">Day Shift</option><option value="Night">Night Shift</option></select></label>
         <label>Planned Loading (MT) <input name="loading_mt" type="number" min="0.001" max="9999999.999" step="0.001" required></label>
         <label>Target FG (MT) <input name="target_fg_mt" type="number" min="0" max="9999999.999" step="0.001" required></label>
         <label class="plan-field-wide">Remarks (Optional) <textarea name="remarks" rows="3" maxlength="1000" data-plan-uppercase></textarea></label>
@@ -233,14 +234,14 @@
 <div id="sessionWarning" class="session-warning" role="dialog" aria-modal="true"><div class="session-card"><h3>Session expiring soon</h3><p>No mouse/touch click or keyboard input has been detected. You will be signed out in <strong id="sessionCountdown">30</strong> seconds.</p><button class="btn primary" id="staySignedIn" type="button">Stay Signed In</button></div></div>
 
 
-<script src="fgms-core.js?v=4.6.7"></script>
+<script src="fgms-core.js?v=4.6.8"></script>
 <script src="inventory.js"></script>
 <script src="production.js?v=4.5.6"></script>
 <script src="delivery.js"></script>
-<script src="administrator.js?v=4.6.7"></script>
+<script src="administrator.js?v=4.6.8"></script>
 <script src="qc.js"></script>
 <script src="session-timeout.js"></script>
-<script src="production-plan.js?v=4.6.7"></script>
-<script src="app.js?v=4.6.7"></script>
+<script src="production-plan.js?v=4.6.8"></script>
+<script src="app.js?v=4.6.8"></script>
 </body>
 </html>
