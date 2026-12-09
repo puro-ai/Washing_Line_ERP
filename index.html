@@ -4,9 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="theme-color" content="#6f4e37" />
-<title>Glowmore FGMS Cloud — Build 4.6.4</title>
+<title>Glowmore FGMS Cloud — Build 4.6.5</title>
 <link rel="manifest" href="manifest.json" />
-<link rel="stylesheet" href="app.css?v=4.6.4" />
+<link rel="stylesheet" href="app.css?v=4.6.5" />
+<link rel="stylesheet" href="production-plan.css?v=4.6.5" />
 <link rel="stylesheet" href="qc.css" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -45,14 +46,18 @@
   </div>
 </div>
 <div class="app">
-<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.4</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
+<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.5</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
 <div class="workspace">
 <aside class="sidebar">
   <button id="sidebarToggle" class="sidebar-toggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">‹</button>
   <nav class="nav">
+    <div class="nav-group" data-group="dashboard">
+      <button class="active" data-tab="plan-dashboard" data-roles="admin,supervisor,production" title="Dashboard"><span class="nav-icon">▦</span><span class="nav-label">Dashboard</span></button>
+    </div>
     <div class="nav-group" data-group="production">
       <div class="nav-group-title">Production</div>
-      <button class="active" data-tab="production" data-roles="admin,supervisor,production" title="Production Entry"><span class="nav-icon">▣</span><span class="nav-label">Production Entry</span></button>
+      <button data-tab="production" data-roles="admin,supervisor,production" title="Production Entry"><span class="nav-icon">▣</span><span class="nav-label">Production Entry</span></button>
+      <button data-tab="plan-management" data-roles="admin,supervisor,production" title="Production Plan"><span class="nav-icon">▣</span><span class="nav-label">Production Plan</span></button>
       <button data-tab="settings" data-roles="admin,supervisor,production" title="Settings"><span class="nav-icon">⚙</span><span class="nav-label">Settings</span></button>
     </div>
     <div class="nav-group" data-group="inventory">
@@ -83,7 +88,7 @@
     </div>
   </div>
 </aside>
-<main><div class="cloud-banner developer-banner"><span>Build 4.6.4: The sidebar displays the modules available to your role.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
+<main><div class="cloud-banner developer-banner"><span>Build 4.6.5: Production planning and monthly calendar.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
 <dialog id="developerNotesDialog" class="developer-dialog" aria-labelledby="developerNotesTitle">
 <div class="developer-dialog-heading"><h2 id="developerNotesTitle">💡 Developer Notes</h2><button id="closeDeveloperNotes" class="btn ghost" type="button" aria-label="Close Developer Notes">✕</button></div>
 <h3>1. Re-sort Fail Bags to Pass</h3>
@@ -93,7 +98,63 @@
 <p><strong>Inventory example:</strong> Re-sort Qty 5; Actual Output 4. Fail decreases by 5, Finished Goods increases by 4, Difference is 1 bag. This bag difference does not measure actual lost weight in kg.</p>
 <p><strong>Corrections:</strong> Re-sort Records may be edited or deleted to correct an entry.</p>
 </dialog>
-<section id="production" class="tab active">
+<section id="plan-dashboard" class="tab active">
+  <div class="card">
+    <div class="section-title"><h2>Production Calendar</h2></div>
+    <div class="plan-toolbar">
+      <button id="plan-prev" class="btn ghost" aria-label="Previous month">‹</button>
+      <label>Month <input type="month" id="plan-month"></label>
+      <button id="plan-next" class="btn ghost" aria-label="Next month">›</button>
+      <label>Line <select id="plan-line"><option value="">All lines</option><option>WL1</option><option>WL2</option></select></label>
+      <label>Customer <select id="plan-customer"><option value="">All customers</option></select></label>
+    </div>
+    <p class="plan-legend"><span class="plan-wl1">WL1</span><span class="plan-wl2">WL2</span><span class="plan-stop">Downtime</span></p>
+    <p id="plan-calendar-error" role="status" hidden></p>
+    <div id="plan-calendar" class="plan-calendar-scroll" aria-label="Monthly production schedule"></div>
+  </div>
+</section>
+<section id="plan-management" class="tab">
+  <div class="card">
+    <div class="section-title"><h2>Production Plan</h2></div>
+    <div class="plan-toolbar">
+      <button id="plan-new" class="btn primary" type="button">New Plan</button>
+      <button id="plan-list-tab" class="btn ghost" type="button">Plan List</button>
+    </div>
+    <p id="plan-notice" role="status" hidden></p>
+    <form id="plan-form" hidden>
+      <h3 id="plan-form-title">Create Production Plan</h3>
+      <div class="plan-fields">
+        <label>Washing Line <select name="line" required><option>WL1</option><option>WL2</option></select></label>
+        <label>Customer <input name="customer" list="plan-known-customers" maxlength="120" required data-plan-uppercase><datalist id="plan-known-customers"></datalist></label>
+        <label>Start Date <input name="start_date" type="date" required></label>
+        <label>End Date <input name="end_date" type="date" required></label>
+        <label>Material <input name="material" maxlength="120" required data-plan-uppercase></label>
+        <label>Shift (Optional) <select name="shift"><option value="">Any shift</option><option>Day</option><option>Night</option></select></label>
+        <label>Start Time (Optional) <input name="start_time" type="time"></label>
+        <label>End Time (Optional) <input name="end_time" type="time"></label>
+        <label>Planned Loading (MT) <input name="loading_mt" type="number" min="0.001" max="9999999.999" step="0.001" required></label>
+        <label>Target FG (MT) <input name="target_fg_mt" type="number" min="0" max="9999999.999" step="0.001" required></label>
+        <label class="plan-field-wide">Remarks (Optional) <textarea name="remarks" rows="3" maxlength="1000" data-plan-uppercase></textarea></label>
+      </div>
+      <div class="actions"><button id="plan-form-cancel" class="btn ghost" type="button">Cancel</button><button class="btn primary" type="submit">Save Plan</button></div>
+    </form>
+    <div id="plan-list-panel">
+      <div class="plan-toolbar">
+        <label>Month <input type="month" id="plan-list-month"></label>
+        <label>Line <select id="plan-list-line"><option value="">All lines</option><option>WL1</option><option>WL2</option></select></label>
+        <label>Customer <select id="plan-list-customer"><option value="">All customers</option></select></label>
+        <label>Status <select id="plan-status"><option value="">All statuses</option><option>Scheduled</option><option>In Progress</option><option>Completed</option><option>Cancelled</option></select></label>
+      </div>
+      <div id="plan-list" class="table-wrap"></div>
+    </div>
+  </div>
+</section>
+<dialog id="plan-details" class="developer-dialog plan-dialog" aria-labelledby="plan-detail-title">
+  <div class="section-title"><h2 id="plan-detail-title">Plan Details</h2><button id="plan-detail-close" class="btn ghost" type="button">Close</button></div>
+  <p id="plan-detail-notice" role="status" hidden></p>
+  <div id="plan-detail-body"></div>
+</dialog>
+<section id="production" class="tab">
 <div class="summary-strip"><div class="stat"><span>Today Output</span><b id="prodOutput">0</b></div><div class="stat ok"><span>Today Pass</span><b id="prodPass">0</b></div><div class="stat bad"><span>Today Fail</span><b id="prodFail">0</b></div><div class="stat warn"><span>Today Pass Rate</span><b id="prodRate">0%</b></div></div>
 <div class="production-grid">
 <div class="card"><h2>New Production Entry</h2><form id="productionForm"><input type="hidden" id="productionId"><div class="form-grid">
@@ -174,13 +235,14 @@
 <div id="sessionWarning" class="session-warning" role="dialog" aria-modal="true"><div class="session-card"><h3>Session expiring soon</h3><p>No mouse/touch click or keyboard input has been detected. You will be signed out in <strong id="sessionCountdown">30</strong> seconds.</p><button class="btn primary" id="staySignedIn" type="button">Stay Signed In</button></div></div>
 
 
-<script src="fgms-core.js?v=4.6.4"></script>
+<script src="fgms-core.js?v=4.6.5"></script>
 <script src="inventory.js"></script>
 <script src="production.js?v=4.5.6"></script>
 <script src="delivery.js"></script>
-<script src="administrator.js?v=4.6.4"></script>
+<script src="administrator.js?v=4.6.5"></script>
 <script src="qc.js"></script>
 <script src="session-timeout.js"></script>
-<script src="app.js?v=4.6.4"></script>
+<script src="production-plan.js?v=4.6.5"></script>
+<script src="app.js?v=4.6.5"></script>
 </body>
 </html>

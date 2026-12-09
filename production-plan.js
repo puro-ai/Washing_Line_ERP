@@ -1,0 +1,421 @@
+const planRoles = ['admin', 'supervisor', 'production'];
+const planMonths = new Map();
+const planCustomerColors = ['#eee3fa', '#ffe9db', '#fff2cf', '#e4f2ef', '#f8e3ed', '#e6ebff'];
+const planDateFormat = new Intl.DateTimeFormat('en-MY', {
+  timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+let planProfile, planChannel, planRefreshTimer, editingPlan, selectedPlan;
+let planLoadVersion = 0;
+
+function planLocalDate(value = new Date()) {
+  const parts = Object.fromEntries(planDateFormat.formatToParts(value).map(p => [p.type, p.value]));
+  return parts.year + '-' + parts.month + '-' + parts.day;
+}
+
+function planShiftDay(day, offset) {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function planShiftMonth(month, offset) {
+  const date = new Date(month + '-01T00:00:00Z');
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}
+
+function planMonthBounds(month) {
+  const first = month + '-01';
+  const weekday = new Date(first + 'T00:00:00Z').getUTCDay();
+  return [planShiftDay(first, -((weekday + 6) % 7)), planShiftDay(planShiftMonth(month, 1) + '-01', -1)];
+}
+
+function canManagePlans() {
+  return ['admin', 'supervisor'].includes(planProfile?.role);
+}
+
+function planSetMessage(id, message) {
+  const element = $(id);
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+function stopProductionPlanning() {
+  planProfile = undefined;
+  planLoadVersion++;
+  clearInterval(planRefreshTimer);
+  if (planChannel) void cloud.removeChannel(planChannel);
+  planChannel = undefined;
+  planMonths.clear();
+  $('plan-calendar').replaceChildren();
+  $('plan-list').replaceChildren();
+  $('plan-details').close();
+  $('plan-detail-body').replaceChildren();
+  $('plan-form').reset();
+  editingPlan = undefined;
+  selectedPlan = undefined;
+}
+
+function startProductionPlanning(profile) {
+  if (!planRoles.includes(profile.role)) return;
+  stopProductionPlanning();
+  planProfile = profile;
+  const month = planLocalDate().slice(0, 7);
+  $('plan-month').value = month;
+  $('plan-list-month').value = month;
+  $('plan-known-customers').innerHTML = state.customers.map(customer => '<option value="' + esc(customer.name.toUpperCase()) + '"></option>').join('');
+  $('plan-new').hidden = !canManagePlans();
+  showPlanList();
+  void loadProductionPlans();
+  planChannel = cloud.channel('production-planning-' + profile.id)
+    .on('postgres_changes', {event:'*', schema:'public', table:'production_plans'}, loadProductionPlans)
+    .on('postgres_changes', {event:'*', schema:'public', table:'production_plan_downtime'}, loadProductionPlans)
+    .subscribe();
+  planRefreshTimer = setInterval(() => {
+    if (!document.hidden) void loadProductionPlans();
+  }, 15000);
+}
+
+async function loadProductionPlans() {
+  if (!planProfile) return;
+  const version = ++planLoadVersion;
+  const months = [...new Set([$('plan-month').value, $('plan-list-month').value].filter(Boolean))];
+  try {
+    const results = await Promise.all(months.map(async month => {
+      const first = month + '-01';
+      const last = planMonthBounds(month)[1];
+      const from = planShiftDay(first, -6);
+      const until = planShiftDay(last, 7);
+      const [plans, downtime] = await Promise.all([
+        cloud.from('production_plans').select('*').lte('start_date', last).gte('end_date', first)
+          .order('start_date').order('start_time', {nullsFirst:true}).order('id'),
+        cloud.from('production_plan_downtime').select('*,production_plans!inner(line,customer)')
+          .lt('started_at', until + 'T00:00:00+08:00')
+          .or('ended_at.is.null,ended_at.gt.' + from + 'T00:00:00+08:00').order('started_at')
+      ]);
+      if (plans.error || downtime.error) throw plans.error || downtime.error;
+      return [month, {plans:plans.data, downtime:downtime.data}];
+    }));
+    if (version !== planLoadVersion) return;
+    planMonths.clear();
+    results.forEach(([month, data]) => planMonths.set(month, data));
+    planSetMessage('plan-calendar-error', '');
+    renderProductionPlanning();
+  } catch (error) {
+    if (version !== planLoadVersion) return;
+    planSetMessage('plan-calendar-error', 'Unable to load the calendar. ' + error.message);
+    if (!$('plan-list').children.length) $('plan-list').textContent = 'Unable to load plans. ' + error.message;
+  }
+}
+
+function planCustomerOptions(element, customers) {
+  const previous = element.value;
+  element.innerHTML = '<option value="">All customers</option>' + [...new Set([...customers, previous].filter(Boolean))]
+    .sort().map(name => '<option>' + esc(name) + '</option>').join('');
+  element.value = previous;
+}
+
+function planCustomerChip(name) {
+  const index = Array.from(name).reduce((sum, letter) => sum + letter.codePointAt(0), 0) % planCustomerColors.length;
+  return '<span class="plan-chip" style="background:' + planCustomerColors[index] + '">' + esc(name) + '</span>';
+}
+
+function planLineClass(line) {
+  return line === 'WL1' ? 'plan-wl1' : 'plan-wl2';
+}
+
+function renderProductionPlanning() {
+  const calendar = planMonths.get($('plan-month').value);
+  if (calendar) {
+    planCustomerOptions($('plan-customer'), calendar.plans.map(p => p.customer).concat(calendar.downtime.map(d => d.production_plans.customer)));
+    renderPlanCalendar($('plan-month').value, calendar);
+  }
+  const listing = planMonths.get($('plan-list-month').value);
+  if (listing) {
+    planCustomerOptions($('plan-list-customer'), listing.plans.map(p => p.customer));
+    renderPlanList(listing.plans);
+  }
+}
+
+function calculatePlanTracks(events) {
+  const tracks = [];
+  for (const event of events.sort((a, b) => a.start - b.start || a.end - b.end)) {
+    let track = tracks.find(lane => lane.at(-1).end < event.start);
+    if (!track) {
+      track = [];
+      tracks.push(track);
+    }
+    track.push(event);
+  }
+  return tracks.length ? tracks : [[]];
+}
+
+function renderPlanCalendar(month, data) {
+  const line = $('plan-line').value;
+  const customer = $('plan-customer').value;
+  const plans = data.plans.filter(p => p.status !== 'Cancelled' && (!customer || p.customer === customer));
+  const downtime = data.downtime.filter(d => !customer || d.production_plans.customer === customer);
+  const [firstWeek, last] = planMonthBounds(month);
+  const today = planLocalDate();
+  let html = '<div class="plan-calendar"><div class="plan-week plan-week-heading"><span></span>';
+  for (const label of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) html += '<span class="plan-day">' + label + '</span>';
+  html += '</div>';
+  for (let week = firstWeek; week <= last; week = planShiftDay(week, 7)) {
+    const dates = Array.from({length:7}, (_, i) => planShiftDay(week, i));
+    let row = 1;
+    html += '<div class="plan-week"><span></span>';
+    for (const day of dates) {
+      const style = day.slice(0, 7) !== month ? ' plan-outside' : day === today ? ' plan-day-today' : '';
+      html += '<span class="plan-day' + style + '">' + Number(day.slice(8)) + '</span>';
+    }
+    for (const lane of (line ? [line] : ['WL1','WL2'])) {
+      const events = [];
+      for (const plan of plans.filter(p => p.line === lane)) {
+        const occupied = dates.map((day, i) => day >= plan.start_date && day <= plan.end_date && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
+        if (!occupied.length) continue;
+        events.push({start:occupied[0], end:occupied.at(-1), id:plan.id, style:planLineClass(lane),
+          content:planCustomerChip(plan.customer) + ' · ' + esc(plan.material) + ' · ' + fmt(plan.loading_mt) + ' MT',
+          title:plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + ' MT loading'});
+      }
+      for (const stop of downtime.filter(d => d.production_plans.line === lane)) {
+        const start = planLocalDate(new Date(stop.started_at));
+        const finish = stop.ended_at ? planLocalDate(new Date(new Date(stop.ended_at).getTime() - 1)) : today;
+        const occupied = dates.map((day, i) => day >= start && day <= finish && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
+        if (!occupied.length) continue;
+        const label = stop.ended_at ? 'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h' : 'Downtime · Ongoing';
+        events.push({start:occupied[0], end:occupied.at(-1), id:stop.plan_id, style:'plan-stop', content:label, title:label + ' · ' + stop.reason});
+      }
+      for (const [index, track] of calculatePlanTracks(events).entries()) {
+        row++;
+        html += '<span class="plan-line-label" style="grid-row:' + row + ';grid-column:1">' + (index === 0 ? lane : '') + '</span>';
+        for (let column = 2; column <= 8; column++) {
+          html += '<span class="plan-day" style="grid-row:' + row + ';grid-column:' + column + '"></span>';
+        }
+        for (const event of track) {
+          html += '<button type="button" class="plan-bar ' + event.style + '" style="grid-row:' + row +
+            ';grid-column:' + (event.start + 2) + '/' + (event.end + 3) + '" data-plan-id="' + esc(event.id) +
+            '" title="' + esc(event.title) + '" aria-label="' + esc(event.title) + '">' + event.content + '</button>';
+        }
+      }
+    }
+    html += '</div>';
+  }
+  $('plan-calendar').innerHTML = html + '</div>';
+}
+
+function renderPlanList(plans) {
+  const filters = {line:$('plan-list-line').value, customer:$('plan-list-customer').value, status:$('plan-status').value};
+  const matching = plans.filter(plan => Object.entries(filters).every(([key,value]) => !value || plan[key] === value));
+  if (!matching.length) {
+    $('plan-list').innerHTML = '<p class="empty">No production plans match these filters.</p>';
+    return;
+  }
+  const rows = matching.map(plan => '<tr><td>' + esc(plan.start_date) + ' – ' + esc(plan.end_date) + '</td><td><span class="plan-chip ' +
+    planLineClass(plan.line) + '">' + esc(plan.line) + '</span></td><td>' + planCustomerChip(plan.customer) + '</td><td>' +
+    esc(plan.material) + '</td><td>' + fmt(plan.loading_mt) + '</td><td>' + fmt(plan.target_fg_mt) + '</td><td>' +
+    esc(plan.status) + '</td><td><button type="button" class="icon-btn" data-plan-id="' + esc(plan.id) + '">View</button></td></tr>');
+  $('plan-list').innerHTML = '<table class="plan-list-table"><thead><tr><th>Dates</th><th>Line</th><th>Customer</th><th>Material</th><th>Loading (MT)</th><th>Target FG (MT)</th><th>Status</th><th>Details</th></tr></thead><tbody>' +
+    rows.join('') + '</tbody></table>';
+}
+
+function showPlanList() {
+  $('plan-form').hidden = true;
+  $('plan-list-panel').hidden = false;
+  $('plan-new').className = 'btn ghost';
+  $('plan-list-tab').className = 'btn primary';
+  planSetMessage('plan-notice', '');
+}
+
+function showPlanForm(plan) {
+  if (!canManagePlans()) return;
+  const form = $('plan-form');
+  form.reset();
+  editingPlan = plan;
+  $('plan-form-title').textContent = plan ? 'Edit Production Plan' : 'Create Production Plan';
+  $('plan-list-panel').hidden = true;
+  form.hidden = false;
+  $('plan-new').className = 'btn primary';
+  $('plan-list-tab').className = 'btn ghost';
+  planSetMessage('plan-notice', '');
+  if (plan) {
+    for (const field of form.elements) {
+      if (field.name && field.name in plan) field.value = plan[field.name] ?? '';
+    }
+  } else {
+    form.elements.start_date.value = planLocalDate();
+    form.elements.end_date.value = planLocalDate();
+  }
+}
+
+async function updateProductionPlan(plan, values) {
+  const result = await cloud.from('production_plans').update(values).eq('id', plan.id)
+    .eq('updated_at', plan.updated_at).select('id').maybeSingle();
+  if (result.error) throw result.error;
+  if (!result.data) throw new Error('The plan changed. Reopen it before saving.');
+}
+
+async function saveProductionPlan(event) {
+  event.preventDefault();
+  if (!canManagePlans()) return;
+  const form = event.currentTarget;
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(form));
+    for (const key of ['customer','material','remarks']) values[key] = values[key].trim().toUpperCase();
+    for (const key of ['shift','start_time','end_time']) values[key] ||= null;
+    const month = values.start_date.slice(0, 7);
+    if (editingPlan) {
+      await updateProductionPlan(editingPlan, values);
+    } else {
+      const {error} = await cloud.from('production_plans').insert(values);
+      if (error) throw error;
+    }
+    $('plan-month').value = month;
+    $('plan-list-month').value = month;
+    showPlanList();
+    planSetMessage('plan-notice', 'Plan saved.');
+    await loadProductionPlans();
+  } catch (error) {
+    planSetMessage('plan-notice', error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function planLocalTimestamp(value) {
+  return new Date(value).toLocaleString('en-MY', {timeZone:'Asia/Kuala_Lumpur'});
+}
+
+async function openPlanDetails(id) {
+  const profile = planProfile;
+  if (!profile) return;
+  selectedPlan = id;
+  const dialog = $('plan-details');
+  $('plan-detail-body').replaceChildren();
+  planSetMessage('plan-detail-notice', 'Loading plan…');
+  if (!dialog.open) dialog.showModal();
+  try {
+    const [response, stops] = await Promise.all([
+      cloud.from('production_plans').select('*').eq('id', id).single(),
+      cloud.from('production_plan_downtime').select('*').eq('plan_id', id).order('started_at')
+    ]);
+    if (profile !== planProfile || selectedPlan !== id || !dialog.open) return;
+    if (response.error || stops.error) throw response.error || stops.error;
+    const plan = response.data;
+    const editable = plan.status !== 'Cancelled';
+    const edit = canManagePlans() ? '<button type="button" class="btn ghost" id="plan-edit">Edit Schedule</button>' : '';
+    const cancel = canManagePlans() ? '<button type="button" class="btn ghost" id="plan-cancel">Cancel Plan</button>' : '';
+    const statusOptions = ['Scheduled','In Progress','Completed'].map(status => '<option' +
+      (plan.status === status ? ' selected' : '') + '>' + status + '</option>').join('');
+    const downtime = stops.data.map(stop => '<li><strong>' + esc(stop.reason) + '</strong> · ' +
+      esc(planLocalTimestamp(stop.started_at)) + ' – ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
+        'Ongoing <button class="icon-btn" type="button" data-stop-id="' + esc(stop.id) + '">End Now</button>') + '</li>').join('');
+    $('plan-detail-body').innerHTML = '<p><strong>' + esc(plan.line) + ' · ' + esc(plan.customer) + ' · ' +
+      esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) + (plan.start_time ? ' ' + esc(plan.start_time.slice(0,5)) : '') +
+      ' – ' + esc(plan.end_date) + (plan.end_time ? ' ' + esc(plan.end_time.slice(0,5)) : '') + ' · ' + esc(plan.shift || 'Any shift') + '</p><p>' +
+      fmt(plan.loading_mt) + ' MT loading · ' + fmt(plan.target_fg_mt) + ' MT target FG · ' + esc(plan.status) + '</p><p>' + esc(plan.remarks) + '</p>' +
+      (editable ? '<form id="plan-progress-form"><div class="plan-fields"><label>Status <select name="status">' + statusOptions +
+        '</select></label><label>Actual Loading (MT) <input type="number" name="actual_loading_mt" min="0" max="9999999.999" step=".001" value="' +
+        esc(plan.actual_loading_mt ?? '') + '"></label><label>Actual FG (MT) <input type="number" name="actual_fg_mt" min="0" max="9999999.999" step=".001" value="' +
+        esc(plan.actual_fg_mt ?? '') + '"></label></div><div class="actions"><button class="btn primary" type="submit">Save Progress</button>' + edit + cancel +
+        '</div></form>' : '<p>Actual loading: ' + (plan.actual_loading_mt ?? '—') + ' MT · Actual FG: ' + (plan.actual_fg_mt ?? '—') + ' MT</p>') +
+      '<h3>Downtime</h3>' + (downtime ? '<ul class="plan-downtime-list">' + downtime + '</ul>' : '<p>No downtime recorded.</p>') +
+      (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="datetime-local" required></label>' +
+        '<label>Ended (MYT, optional) <input name="ended_at" type="datetime-local"></label><label class="plan-field-wide">Reason <input name="reason" maxlength="300" required data-plan-uppercase></label></div>' +
+        '<div class="actions"><button class="btn ghost" type="submit">Record Downtime</button></div></form>' : '');
+    planSetMessage('plan-detail-notice', '');
+    $('plan-edit')?.addEventListener('click', () => {
+      dialog.close();
+      document.querySelector('[data-tab="plan-management"]').click();
+      showPlanForm(plan);
+    });
+    $('plan-cancel')?.addEventListener('click', event => {
+      if (confirm('Cancel this production plan? It will remain in Plan List.')) {
+        void runPlanDetailAction(event.currentTarget, id, () => updateProductionPlan(plan, {status:'Cancelled'}));
+      }
+    });
+    $('plan-progress-form')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(event.currentTarget));
+      data.actual_loading_mt ||= null;
+      data.actual_fg_mt ||= null;
+      void runPlanDetailAction(event.submitter, id, () => updateProductionPlan(plan, data));
+    });
+    const downtimeForm = $('plan-downtime-form');
+    if (downtimeForm) {
+      const now = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
+      downtimeForm.elements.started_at.value = now;
+      downtimeForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(downtimeForm));
+        void runPlanDetailAction(event.submitter, id, async () => {
+          const {error} = await cloud.from('production_plan_downtime').insert({
+            plan_id:id, started_at:data.started_at + '+08:00',
+            ended_at:data.ended_at ? data.ended_at + '+08:00' : null, reason:data.reason.trim().toUpperCase()
+          });
+          if (error) throw error;
+        });
+      });
+    }
+    $('plan-detail-body').querySelectorAll('[data-stop-id]').forEach(button => button.addEventListener('click', () => {
+      void runPlanDetailAction(button, id, async () => {
+        const {data,error} = await cloud.from('production_plan_downtime').update({ended_at:new Date().toISOString()})
+          .eq('id', button.dataset.stopId).is('ended_at', null).select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('This downtime has already ended.');
+      });
+    }));
+  } catch (error) {
+    if (profile === planProfile && selectedPlan === id && dialog.open) planSetMessage('plan-detail-notice', error.message);
+  }
+}
+
+async function runPlanDetailAction(button, id, action) {
+  if (button) button.disabled = true;
+  try {
+    await action();
+    if ($('plan-details').open && selectedPlan === id) await openPlanDetails(id);
+    await loadProductionPlans();
+  } catch (error) {
+    if (selectedPlan === id) planSetMessage('plan-detail-notice', error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function uppercasePlanText(event) {
+  const field = event.target;
+  if (!field.matches('[data-plan-uppercase]') || event.isComposing) return;
+  const value = field.value;
+  const upper = value.toUpperCase();
+  if (upper === value) return;
+  const start = value.slice(0, field.selectionStart).toUpperCase().length;
+  const end = value.slice(0, field.selectionEnd).toUpperCase().length;
+  field.value = upper;
+  field.setSelectionRange(start, end);
+}
+
+window.addEventListener('fgms:profile', event => startProductionPlanning(event.detail));
+$('plan-new').addEventListener('click', () => showPlanForm());
+$('plan-list-tab').addEventListener('click', showPlanList);
+$('plan-form-cancel').addEventListener('click', showPlanList);
+$('plan-form').addEventListener('submit', saveProductionPlan);
+$('plan-detail-close').addEventListener('click', () => $('plan-details').close());
+for (const id of ['plan-form','plan-detail-body']) {
+  $(id).addEventListener('input', uppercasePlanText);
+  $(id).addEventListener('compositionend', uppercasePlanText);
+}
+for (const id of ['plan-calendar','plan-list']) $(id).addEventListener('click', event => {
+  const button = event.target.closest('[data-plan-id]');
+  if (button) void openPlanDetails(button.dataset.planId);
+});
+for (const id of ['plan-month','plan-list-month']) $(id).addEventListener('change', event => {
+  if (!event.target.value) event.target.value = planLocalDate().slice(0, 7);
+  void loadProductionPlans();
+});
+for (const id of ['plan-line','plan-customer','plan-list-line','plan-list-customer','plan-status']) $(id).addEventListener('change', renderProductionPlanning);
+for (const [id, offset] of [['plan-prev',-1],['plan-next',1]]) $(id).addEventListener('click', () => {
+  $('plan-month').value = planShiftMonth($('plan-month').value, offset);
+  void loadProductionPlans();
+});
