@@ -63,7 +63,6 @@ function startProductionPlanning(profile) {
   const month = planLocalDate().slice(0, 7);
   $('plan-month').value = month;
   $('plan-list-month').value = month;
-  $('plan-known-customers').innerHTML = state.customers.map(customer => '<option value="' + esc(customer.name.toUpperCase()) + '"></option>').join('');
   $('plan-new').hidden = !canManagePlans();
   showPlanList();
   document.querySelector('.nav button[data-tab="plan-dashboard"]').click();
@@ -232,6 +231,13 @@ function showPlanForm(plan) {
   const form = $('plan-form');
   form.reset();
   editingPlan = plan;
+  const customer = form.elements.customer;
+  const names = new Set(state.customers.map(item => item.name.toUpperCase()));
+  if (plan?.customer) names.add(plan.customer);
+  customer.replaceChildren(new Option('Select customer', ''));
+  for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
+    customer.add(new Option(name, name));
+  }
   $('plan-form-title').textContent = plan ? 'Edit Production Plan' : 'Create Production Plan';
   $('plan-list-panel').hidden = true;
   form.hidden = false;
@@ -264,7 +270,12 @@ async function saveProductionPlan(event) {
   try {
     const values = Object.fromEntries(new FormData(form));
     for (const key of ['customer','material','remarks']) values[key] = values[key].trim().toUpperCase();
-    for (const key of ['shift','start_time','end_time']) values[key] ||= null;
+    if (!values.start_time || !values.end_time) throw new Error('Start Time and End Time are required.');
+    if (values.end_date < values.start_date ||
+        (values.end_date === values.start_date && values.end_time <= values.start_time)) {
+      throw new Error('The end must be after the start. For an overnight plan, select the next day as the End Date.');
+    }
+    values.shift ||= null;
     const month = values.start_date.slice(0, 7);
     if (editingPlan) {
       await updateProductionPlan(editingPlan, values);
