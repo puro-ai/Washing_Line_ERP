@@ -87,9 +87,10 @@ async function loadProductionPlans() {
       const from = planShiftDay(first, -6);
       const until = planShiftDay(last, 7);
       const [plans, downtime] = await Promise.all([
-        cloud.from('production_plans').select('*').lte('start_date', last).gte('end_date', first)
-          .order('start_date').order('start_time', {nullsFirst:true}).order('id'),
+        cloud.from('production_plans').select('*').is('deleted_at', null).lte('start_date', last).gte('end_date', first)
+          .order('start_date').order('id'),
         cloud.from('production_plan_downtime').select('*,production_plans!inner(line,customer)')
+          .is('production_plans.deleted_at', null)
           .lt('started_at', until + 'T00:00:00+08:00')
           .or('ended_at.is.null,ended_at.gt.' + from + 'T00:00:00+08:00').order('started_at')
       ]);
@@ -231,13 +232,6 @@ function showPlanForm(plan) {
   const form = $('plan-form');
   form.reset();
   editingPlan = plan;
-  const customer = form.elements.customer;
-  const names = new Set(state.customers.map(item => item.name.toUpperCase()));
-  if (plan?.customer) names.add(plan.customer);
-  customer.replaceChildren(new Option('Select customer', ''));
-  for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
-    customer.add(new Option(name, name));
-  }
   $('plan-form-title').textContent = plan ? 'Edit Production Plan' : 'Create Production Plan';
   $('plan-list-panel').hidden = true;
   form.hidden = false;
@@ -256,7 +250,7 @@ function showPlanForm(plan) {
 
 async function updateProductionPlan(plan, values) {
   const result = await cloud.from('production_plans').update(values).eq('id', plan.id)
-    .eq('updated_at', plan.updated_at).select('id').maybeSingle();
+    .eq('updated_at', plan.updated_at).is('deleted_at', null).select('id').maybeSingle();
   if (result.error) throw result.error;
   if (!result.data) throw new Error('The plan changed. Reopen it before saving.');
 }
@@ -270,15 +264,11 @@ async function saveProductionPlan(event) {
   try {
     const values = Object.fromEntries(new FormData(form));
     for (const key of ['customer','material','remarks']) values[key] = values[key].trim().toUpperCase();
-    if (!values.start_time || !values.end_time) throw new Error('Start Time and End Time are required.');
-    if (values.end_date < values.start_date ||
-        (values.end_date === values.start_date && values.end_time <= values.start_time)) {
-      throw new Error('The end must be after the start. For an overnight plan, select the next day as the End Date.');
-    }
+    if (values.end_date < values.start_date) throw new Error('End Date must be on or after Start Date.');
     values.shift ||= null;
     const month = values.start_date.slice(0, 7);
     if (editingPlan) {
-      await updateProductionPlan(editingPlan, values);
+      await updateProductionPlan(editingPlan, {...values, start_time:null, end_time:null});
     } else {
       const {error} = await cloud.from('production_plans').insert(values);
       if (error) throw error;
@@ -309,7 +299,7 @@ async function openPlanDetails(id) {
   if (!dialog.open) dialog.showModal();
   try {
     const [response, stops] = await Promise.all([
-      cloud.from('production_plans').select('*').eq('id', id).single(),
+      cloud.from('production_plans').select('*').eq('id', id).is('deleted_at', null).single(),
       cloud.from('production_plan_downtime').select('*').eq('plan_id', id).order('started_at')
     ]);
     if (profile !== planProfile || selectedPlan !== id || !dialog.open) return;
@@ -318,21 +308,24 @@ async function openPlanDetails(id) {
     const editable = plan.status !== 'Cancelled';
     const edit = canManagePlans() ? '<button type="button" class="btn ghost" id="plan-edit">Edit Schedule</button>' : '';
     const cancel = canManagePlans() ? '<button type="button" class="btn ghost" id="plan-cancel">Cancel Plan</button>' : '';
+    const cancelledActions = !editable && canManagePlans()
+      ? '<div class="actions"><button type="button" class="btn primary" id="plan-restart">Restart Plan</button><button type="button" class="btn ghost" id="plan-delete">Delete Plan</button></div>'
+      : '';
     const statusOptions = ['Scheduled','In Progress','Completed'].map(status => '<option' +
       (plan.status === status ? ' selected' : '') + '>' + status + '</option>').join('');
     const downtime = stops.data.map(stop => '<li><strong>' + esc(stop.reason) + '</strong> · ' +
       esc(planLocalTimestamp(stop.started_at)) + ' – ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
         'Ongoing <button class="icon-btn" type="button" data-stop-id="' + esc(stop.id) + '">End Now</button>') + '</li>').join('');
     $('plan-detail-body').innerHTML = '<p><strong>' + esc(plan.line) + ' · ' + esc(plan.customer) + ' · ' +
-      esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) + (plan.start_time ? ' ' + esc(plan.start_time.slice(0,5)) : '') +
-      ' – ' + esc(plan.end_date) + (plan.end_time ? ' ' + esc(plan.end_time.slice(0,5)) : '') + ' · ' + esc(plan.shift || 'Any shift') + '</p><p>' +
+      esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) +
+      ' – ' + esc(plan.end_date) + ' · ' + esc(plan.shift || 'Any shift') + '</p><p>' +
       fmt(plan.loading_mt) + ' MT loading · ' + fmt(plan.target_fg_mt) + ' MT target FG · ' + esc(plan.status) + '</p><p>' + esc(plan.remarks) + '</p>' +
       (editable ? '<form id="plan-progress-form"><div class="plan-fields"><label>Status <select name="status">' + statusOptions +
         '</select></label><label>Actual Loading (MT) <input type="number" name="actual_loading_mt" min="0" max="9999999.999" step=".001" value="' +
         esc(plan.actual_loading_mt ?? '') + '"></label><label>Actual FG (MT) <input type="number" name="actual_fg_mt" min="0" max="9999999.999" step=".001" value="' +
         esc(plan.actual_fg_mt ?? '') + '"></label></div><div class="actions"><button class="btn primary" type="submit">Save Progress</button>' + edit + cancel +
         '</div></form>' : '<p>Actual loading: ' + (plan.actual_loading_mt ?? '—') + ' MT · Actual FG: ' + (plan.actual_fg_mt ?? '—') + ' MT</p>') +
-      '<h3>Downtime</h3>' + (downtime ? '<ul class="plan-downtime-list">' + downtime + '</ul>' : '<p>No downtime recorded.</p>') +
+      cancelledActions + '<h3>Downtime</h3>' + (downtime ? '<ul class="plan-downtime-list">' + downtime + '</ul>' : '<p>No downtime recorded.</p>') +
       (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="datetime-local" required></label>' +
         '<label>Ended (MYT, optional) <input name="ended_at" type="datetime-local"></label><label class="plan-field-wide">Reason <input name="reason" maxlength="300" required data-plan-uppercase></label></div>' +
         '<div class="actions"><button class="btn ghost" type="submit">Record Downtime</button></div></form>' : '');
@@ -345,6 +338,22 @@ async function openPlanDetails(id) {
     $('plan-cancel')?.addEventListener('click', event => {
       if (confirm('Cancel this production plan? It will remain in Plan List.')) {
         void runPlanDetailAction(event.currentTarget, id, () => updateProductionPlan(plan, {status:'Cancelled'}));
+      }
+    });
+    $('plan-restart')?.addEventListener('click', event => {
+      if (confirm('Restart this plan as Scheduled using its current dates?')) {
+        void runPlanDetailAction(event.currentTarget, id, () => updateProductionPlan(plan, {status:'Scheduled'}));
+      }
+    });
+    $('plan-delete')?.addEventListener('click', event => {
+      if (confirm('Delete this cancelled plan from Plan List?')) {
+        void runPlanDetailAction(event.currentTarget, id, async () => {
+          await updateProductionPlan(plan, {deleted_at:new Date().toISOString()});
+          if (selectedPlan === id) {
+            dialog.close();
+            planSetMessage('plan-notice', 'Plan deleted.');
+          }
+        });
       }
     });
     $('plan-progress-form')?.addEventListener('submit', event => {
