@@ -66,6 +66,7 @@ function startProductionPlanning(profile) {
   $('plan-known-customers').innerHTML = state.customers.map(customer => '<option value="' + esc(customer.name.toUpperCase()) + '"></option>').join('');
   $('plan-new').hidden = !canManagePlans();
   showPlanList();
+  document.querySelector('.nav button[data-tab="plan-dashboard"]').click();
   void loadProductionPlans();
   planChannel = cloud.channel('production-planning-' + profile.id)
     .on('postgres_changes', {event:'*', schema:'public', table:'production_plans'}, loadProductionPlans)
