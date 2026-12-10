@@ -4,11 +4,11 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <meta name="theme-color" content="#6f4e37" />
-<title>Glowmore FGMS Cloud — Build 4.6.10</title>
+<title>Glowmore FGMS Cloud — Build 4.6.11</title>
 <link rel="manifest" href="manifest.json" />
-<link rel="stylesheet" href="app.css?v=4.6.10" />
-<link rel="stylesheet" href="production-plan.css?v=4.6.10" />
-<link rel="stylesheet" href="qc.css" />
+<link rel="stylesheet" href="assets/core/app.css?v=4.6.11" />
+<link rel="stylesheet" href="assets/modules/production-plan/production-plan.css?v=4.6.11" />
+<link rel="stylesheet" href="assets/modules/qc/qc.css?v=4.6.11" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -46,7 +46,7 @@
   </div>
 </div>
 <div class="app">
-<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.10</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
+<header class="topbar"><div class="topbar-inner"><div class="brand"><h1>Glowmore FGMS Cloud <span style="font-size:13px;background:#dff3e7;color:#17623d;padding:4px 8px;border-radius:999px;vertical-align:middle">Build 4.6.11</span></h1><p>Production · Inventory · Delivery</p></div><div class="today-kpi"><div class="mini"><b id="topToday">0</b><span>Today Output</span></div><div class="mini"><b id="topPass">0</b><span>Today Pass</span></div><div class="mini"><b id="topStock">0</b><span>Available Stock</span></div></div></div></header>
 <div class="workspace">
 <aside class="sidebar">
   <button id="sidebarToggle" class="sidebar-toggle" type="button" title="Collapse sidebar" aria-label="Collapse sidebar">‹</button>
@@ -88,7 +88,7 @@
     </div>
   </div>
 </aside>
-<main><div class="cloud-banner developer-banner"><span>Build 4.6.10: Simpler calendar and shared day/night plans.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
+<main><div class="cloud-banner developer-banner"><span>Build 4.6.11: Project files organized by module.</span><button id="developerNotesButton" class="developer-notes-trigger" type="button" title="Developer Notes" aria-label="Open Developer Notes">💡</button></div>
 <dialog id="developerNotesDialog" class="developer-dialog" aria-labelledby="developerNotesTitle">
 <div class="developer-dialog-heading"><h2 id="developerNotesTitle">💡 Developer Notes</h2><button id="closeDeveloperNotes" class="btn ghost" type="button" aria-label="Close Developer Notes">✕</button></div>
 <h3>1. Re-sort Fail Bags to Pass</h3>
@@ -255,14 +255,14 @@
 <div id="sessionWarning" class="session-warning" role="dialog" aria-modal="true"><div class="session-card"><h3>Session expiring soon</h3><p>No mouse/touch click or keyboard input has been detected. You will be signed out in <strong id="sessionCountdown">30</strong> seconds.</p><button class="btn primary" id="staySignedIn" type="button">Stay Signed In</button></div></div>
 
 
-<script src="fgms-core.js?v=4.6.10"></script>
-<script src="inventory.js"></script>
-<script src="production.js?v=4.5.6"></script>
-<script src="delivery.js"></script>
-<script src="administrator.js?v=4.6.10"></script>
-<script src="qc.js"></script>
-<script src="session-timeout.js"></script>
-<script src="production-plan.js?v=4.6.10"></script>
-<script src="app.js?v=4.6.10"></script>
+<script src="assets/core/fgms-core.js?v=4.6.11"></script>
+<script src="assets/modules/inventory/inventory.js?v=4.6.11"></script>
+<script src="assets/modules/production/production.js?v=4.6.11"></script>
+<script src="assets/modules/delivery/delivery.js?v=4.6.11"></script>
+<script src="assets/modules/admin/administrator.js?v=4.6.11"></script>
+<script src="assets/modules/qc/qc.js?v=4.6.11"></script>
+<script src="assets/core/session-timeout.js?v=4.6.11"></script>
+<script src="assets/modules/production-plan/production-plan.js?v=4.6.11"></script>
+<script src="assets/core/app.js?v=4.6.11"></script>
 </body>
 </html>
