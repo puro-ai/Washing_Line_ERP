@@ -16,7 +16,7 @@ const planClockFormat = new Intl.DateTimeFormat('en-MY', {
   timeZone:'Asia/Kuala_Lumpur', weekday:'short', day:'numeric', month:'short',
   year:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
 });
-const planShiftLabel = shift => shift ? shift + ' Shift' : 'Unassigned';
+const planShiftLabel = shift => shift === 'Both' ? 'Day & Night' : shift === 'Downtime' ? 'Downtime' : shift ? shift + ' Shift' : 'Unassigned';
 let planProfile, planChannel, planRefreshTimer, editingPlan, selectedPlan;
 let planLoadVersion = 0;
 
@@ -247,17 +247,18 @@ function renderPlanCalendar(week, {plans,downtime}) {
     let row = 0;
     html += '<div class="plan-week">';
     const lanes = lines.flatMap(lane =>
-      ['Day','Night',null].map(shift => ({lane,shift})));
+      ['Day','Night',null,'Downtime'].map(shift => ({lane,shift})));
     for (const {lane,shift} of lanes) {
       const events = [];
-      for (const plan of plans.filter(p => p.line === lane && (p.shift || null) === shift)) {
+      for (const plan of plans.filter(p => p.line === lane && ((p.shift || null) === shift || (p.shift === 'Both' && (shift === 'Day' || shift === 'Night'))))) {
         const occupied = dates.map((day, i) => day >= plan.start_date && day <= plan.end_date ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
         events.push({start:occupied[0], end:occupied.at(-1), id:plan.id, style:planLineClass(lane),
-          content:planCustomerChip(plan.customer) + ' · ' + esc(plan.material) + ' · ' + fmt(plan.loading_mt) + ' MT',
-          title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + ' MT loading'});
+          content:'<strong>' + esc(plan.customer) + '</strong><span>' + esc(plan.material) + '</span>' +
+            (plan.shift === 'Both' ? '<small>Day + Night</small>' : ''),
+          title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + (plan.shift === 'Both' ? ' MT total across both shifts' : ' MT loading')});
       }
-      for (const stop of downtime.filter(d => d.production_plans.line === lane && (d.production_plans.shift || null) === shift)) {
+      for (const stop of downtime.filter(d => d.production_plans.line === lane && shift === 'Downtime')) {
         const [start, finish] = planCalendarDates(stop);
         const occupied = dates.map((day, i) => day >= start && day <= finish ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
@@ -265,14 +266,16 @@ function renderPlanCalendar(week, {plans,downtime}) {
           'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h';
         events.push({start:occupied[0], end:occupied.at(-1), id:stop.plan_id, style:'plan-stop', content:label, title:label + ' · ' + stop.reason});
       }
-      if (!shift && !events.length) continue;
+      if ((!shift || shift === 'Downtime') && !events.length) continue;
       const shiftClass = shift === 'Day' ? 'plan-shift-day' : shift === 'Night' ? 'plan-shift-night' : '';
       for (const [index, track] of calculatePlanTracks(events).entries()) {
         row++;
-        html += '<span class="plan-line-label" style="grid-row:' + row + ';grid-column:1">' + (index === 0 ? '<strong>' + lane + '</strong><span class="' + shiftClass + '">' + planShiftLabel(shift) + '</span>' : '') + '</span>';
+        const divider = shift === 'Day' && index === 0 ? ' plan-line-start' : '';
+        html += '<span class="plan-line-label' + divider + '" style="grid-row:' + row + ';grid-column:1"><strong>' +
+          esc(lane) + '</strong><span class="' + shiftClass + '">' + esc(planShiftLabel(shift)) + '</span></span>';
         for (let column = 2; column <= 8; column++) {
           const current = dates[column - 2] === today ? ' plan-day-current-column' : '';
-          html += '<span class="plan-day' + current + '" style="grid-row:' + row + ';grid-column:' + column + '"></span>';
+          html += '<span class="plan-day' + current + divider + '" style="grid-row:' + row + ';grid-column:' + column + '"></span>';
         }
         for (const event of track) {
           html += '<button type="button" class="plan-bar ' + event.style + '" style="grid-row:' + row +
@@ -295,9 +298,9 @@ function renderPlanList(plans) {
   }
   const rows = matching.map(plan => '<tr><td>' + esc(plan.start_date) + ' – ' + esc(plan.end_date) + '</td><td><span class="plan-chip ' +
     planLineClass(plan.line) + '">' + esc(plan.line) + '</span></td><td>' + planCustomerChip(plan.customer) + '</td><td>' +
-    esc(plan.material) + '</td><td>' + fmt(plan.loading_mt) + '</td><td>' + fmt(plan.target_fg_mt) + '</td><td>' +
+    esc(plan.material) + '</td><td>' + esc(planShiftLabel(plan.shift)) + '</td><td>' + fmt(plan.loading_mt) + '</td><td>' + fmt(plan.target_fg_mt) + '</td><td>' +
     esc(plan.status) + '</td><td><button type="button" class="icon-btn" data-plan-id="' + esc(plan.id) + '">View</button></td></tr>');
-  $('plan-list').innerHTML = '<table class="plan-list-table"><thead><tr><th>Dates</th><th>Line</th><th>Customer</th><th>Material</th><th>Loading (MT)</th><th>Target FG (MT)</th><th>Status</th><th>Details</th></tr></thead><tbody>' +
+  $('plan-list').innerHTML = '<table class="plan-list-table"><thead><tr><th>Dates</th><th>Line</th><th>Customer</th><th>Material</th><th>Shift</th><th>Loading (MT)</th><th>Target FG (MT)</th><th>Status</th><th>Details</th></tr></thead><tbody>' +
     rows.join('') + '</tbody></table>';
 }
 
@@ -329,6 +332,7 @@ function showPlanForm(plan) {
     form.elements.start_date.value = planLocalDate();
     form.elements.end_date.value = planLocalDate();
   }
+  updatePlanShiftHint();
 }
 
 async function updateProductionPlan(plan, values) {
@@ -348,7 +352,7 @@ async function saveProductionPlan(event) {
     const values = Object.fromEntries(new FormData(form));
     for (const key of ['customer','material','remarks']) values[key] = values[key].trim().toUpperCase();
     if (values.end_date < values.start_date) throw new Error('End Date must be on or after Start Date.');
-    if (!['Day','Night'].includes(values.shift)) throw new Error('Select Day Shift or Night Shift.');
+    if (!['Day','Night','Both'].includes(values.shift)) throw new Error('Select Day, Night or Day & Night.');
     const month = values.start_date.slice(0, 7);
     if (editingPlan) {
       await updateProductionPlan(editingPlan, {...values, start_time:null, end_time:null});
@@ -404,7 +408,7 @@ async function openPlanDetails(id) {
     $('plan-detail-body').innerHTML = '<p><strong>' + esc(plan.line) + ' · ' + esc(plan.customer) + ' · ' +
       esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) +
       ' – ' + esc(plan.end_date) + ' · ' + esc(planShiftLabel(plan.shift)) + '</p><p>' +
-      fmt(plan.loading_mt) + ' MT loading · ' + fmt(plan.target_fg_mt) + ' MT target FG · ' + esc(plan.status) + '</p><p>' + esc(plan.remarks) + '</p>' +
+      fmt(plan.loading_mt) + (plan.shift === 'Both' ? ' MT loading total · ' : ' MT loading · ') + fmt(plan.target_fg_mt) + ' MT target FG · ' + esc(plan.status) + '</p><p>' + esc(plan.remarks) + '</p>' +
       (editable ? '<form id="plan-progress-form"><div class="plan-fields"><label>Status <select name="status">' + statusOptions +
         '</select></label><label>Actual Loading (MT) <input type="number" name="actual_loading_mt" min="0" max="9999999.999" step=".001" value="' +
         esc(plan.actual_loading_mt ?? '') + '"></label><label>Actual FG (MT) <input type="number" name="actual_fg_mt" min="0" max="9999999.999" step=".001" value="' +
@@ -557,6 +561,7 @@ function dateLabel(day) {
 
 function updateCalendarControls() {
   const weekly = calendarView === 'week';
+  $('plan-calendar-hint').textContent = weekly ? 'Tap a plan to see planned tonnage and details.' : 'Tap a date to see its plans.';
   $('plan-month-control').hidden = weekly;
   $('plan-week-range').hidden = !weekly;
   if (weekly) {
@@ -594,12 +599,16 @@ function renderMonthOverview(month, data) {
     const grouped = new Map();
     for (const plan of plans) {
       if (!grouped.has(plan.line)) grouped.set(plan.line, new Set());
-      grouped.get(plan.line).add(plan.shift || null);
+      const shifts = grouped.get(plan.line);
+      if (plan.shift === 'Both') {
+        shifts.add('Day');
+        shifts.add('Night');
+      } else shifts.add(plan.shift || null);
     }
     const lines = planningLines.filter(code => grouped.has(code));
     const badges = lines.slice(0, 2).map(code => {
       const shifts = grouped.get(code);
-      const label = ['Day','Night',null].filter(shift => shifts.has(shift)).map(shift => shift ? shift[0] : 'U').join('/');
+      const label = ['Day','Night',null].filter(shift => shifts.has(shift)).map(shift => shift || 'Unassigned').join(' + ');
       return '<span class="plan-overview-badge ' + planLineClass(code) + '">' + esc(code) + ' · ' + label + '</span>';
     }).join('');
     const extra = lines.length > 2 ? '<span class="plan-overview-extra">+' + (lines.length - 2) + ' lines</span>' : '';
@@ -694,3 +703,9 @@ $('plan-add-line').addEventListener('submit', async event => {
     submit.disabled = false;
   }
 });
+
+function updatePlanShiftHint() {
+  $('plan-both-note').hidden = $('plan-form').elements.shift.value !== 'Both';
+}
+
+$('plan-form').elements.shift.addEventListener('change', updatePlanShiftHint);

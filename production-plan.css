@@ -68,3 +68,14 @@ button.plan-overview-cell:hover{background:#f8f5ef}
 .plan-day-entries{display:grid;gap:8px}
 .plan-day-entry{display:grid;gap:4px;padding:10px;border:1px solid #b9ab9d;border-radius:8px;text-align:left;cursor:pointer}
 #plan-line-settings[hidden]{display:none!important}
+
+.plan-calendar-hint{font-size:14px;color:var(--muted);margin:8px 0}
+.plan-overview-cell{min-height:80px}
+.plan-overview-badge{font-weight:650;line-height:1.25}
+.plan-line-label{position:sticky;left:0;z-index:2;background:#fbf8f3}
+.plan-line-start{border-top:2px solid #d0c2af}
+.plan-bar strong,.plan-bar span,.plan-bar small{display:block}
+.plan-bar{font-size:14px}
+.plan-bar small{color:#394554;font-size:11px}
+#plan-form input[type="date"]{display:block;box-sizing:border-box;inline-size:100%;min-inline-size:0}
+#plan-both-note{font-weight:400;color:var(--muted)}
