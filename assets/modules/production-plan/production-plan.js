@@ -253,16 +253,21 @@ function renderPlanCalendar(week, {plans,downtime}) {
         if (!occupied.length) continue;
         events.push({start:occupied[0], end:occupied.at(-1), id:plan.id, style:planLineClass(lane),
           content:'<strong>' + esc(plan.customer) + '</strong><span>' + esc(plan.material) + '</span>' +
-            (plan.shift === 'Both' ? '<small>Day + Night</small>' : ''),
-          title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + (plan.shift === 'Both' ? ' MT total across both shifts' : ' MT loading')});
+            '<small>Target FG: ' + fmt(plan.target_fg_mt) + ' MT' +
+            (plan.shift === 'Both' ? ' total' : '') + '</small><small>Loading: ' + fmt(plan.loading_mt) +
+            ' MT' + (plan.shift === 'Both' ? ' total' : '') + ' · ' + esc(plan.status) + '</small>',
+          title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + (plan.shift === 'Both' ? ' MT loading total across both shifts' : ' MT loading') +
+            ' · Target FG: ' + fmt(plan.target_fg_mt) + ' MT · ' + plan.status});
       }
       for (const stop of downtime.filter(d => d.production_plans.line === lane && shift === 'Downtime')) {
         const [start, finish] = planCalendarDates(stop);
         const occupied = dates.map((day, i) => day >= start && day <= finish ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
-        const label = !stop.ended_at ? 'Downtime · Ongoing' : stop.start_date_only ? 'Downtime' :
-          'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h';
-        events.push({start:occupied[0], end:occupied.at(-1), id:stop.plan_id, style:'plan-stop', content:label, title:label + ' · ' + stop.reason});
+        const timing = downtimeSummary(stop);
+        events.push({start:occupied[0], end:occupied.at(-1), id:stop.plan_id, downtimeId:stop.id, style:'plan-stop',
+          content:'<strong>' + esc(stop.reason) + '</strong><span>' + esc(stop.equipment || 'Equipment not recorded') +
+            '</span><small>' + esc(timing) + '</small>',
+          title:lane + ' · ' + stop.reason + ' · ' + (stop.equipment || 'Equipment not recorded') + ' · ' + timing});
       }
       if ((!shift || shift === 'Downtime') && !events.length) continue;
       const shiftClass = shift === 'Day' ? 'plan-shift-day' : shift === 'Night' ? 'plan-shift-night' : '';
@@ -278,7 +283,8 @@ function renderPlanCalendar(week, {plans,downtime}) {
         for (const event of track) {
           html += '<button type="button" class="plan-bar ' + event.style + '" style="grid-row:' + row +
             ';grid-column:' + (event.start + 2) + '/' + (event.end + 3) + '" data-plan-id="' + esc(event.id) +
-            '" title="' + esc(event.title) + '" aria-label="' + esc(event.title) + '">' + event.content + '</button>';
+            '"' + (event.downtimeId ? ' data-downtime-id="' + esc(event.downtimeId) + '"' : '') +
+            ' title="' + esc(event.title) + '" aria-label="' + esc(event.title) + '">' + event.content + '</button>';
         }
       }
     }
@@ -376,7 +382,18 @@ function planLocalTimestamp(value) {
   return new Date(value).toLocaleString('en-MY', {timeZone:'Asia/Kuala_Lumpur'});
 }
 
-async function openPlanDetails(id) {
+function downtimeStartLabel(stop) {
+  return stop.start_date_only ? planLocalDate(new Date(stop.started_at)) + ' (time not recorded)' :
+    planLocalTimestamp(stop.started_at);
+}
+
+function downtimeSummary(stop) {
+  if (!stop.ended_at) return 'Downtime · Ongoing';
+  if (stop.start_date_only) return 'Downtime';
+  return 'Downtime · ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h';
+}
+
+async function openPlanDetails(id, downtimeId) {
   const profile = planProfile;
   if (!profile) return;
   selectedPlan = id;
@@ -400,9 +417,12 @@ async function openPlanDetails(id) {
       : '';
     const statusOptions = ['Scheduled','In Progress','Completed'].map(status => '<option' +
       (plan.status === status ? ' selected' : '') + '>' + status + '</option>').join('');
-    const downtime = stops.data.map(stop => '<li><strong>' + esc(stop.reason) + '</strong> · ' +
-      esc(planLocalDate(new Date(stop.started_at))) + ' – ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
-        'Ongoing <button class="icon-btn" type="button" data-stop-id="' + esc(stop.id) + '">End Now</button>') + '</li>').join('');
+    const downtime = stops.data.map(stop => '<li class="plan-downtime-record' +
+      (stop.id === downtimeId ? ' plan-downtime-focused' : '') + '" tabindex="-1"><strong>' + esc(stop.reason) + '</strong>' +
+      '<div>Equipment / location: ' + esc(stop.equipment || 'Not recorded') + '</div>' +
+      '<div>Started (MYT): ' + esc(downtimeStartLabel(stop)) + '</div>' +
+      '<div>Ended (MYT): ' + (stop.ended_at ? esc(planLocalTimestamp(stop.ended_at)) :
+        'Ongoing <button class="icon-btn" type="button" data-stop-id="' + esc(stop.id) + '">End Now</button>') + '</div></li>').join('');
     $('plan-detail-body').innerHTML = '<p><strong>' + esc(plan.line) + ' · ' + esc(plan.customer) + ' · ' +
       esc(plan.material) + '</strong></p><p>' + esc(plan.start_date) +
       ' – ' + esc(plan.end_date) + ' · ' + esc(planShiftLabel(plan.shift)) + '</p><p>' +
@@ -413,8 +433,8 @@ async function openPlanDetails(id) {
         esc(plan.actual_fg_mt ?? '') + '"></label></div><div class="actions"><button class="btn primary" type="submit">Save Progress</button>' + edit + cancel +
         '</div></form>' : '<p>Actual loading: ' + (plan.actual_loading_mt ?? '—') + ' MT · Actual FG: ' + (plan.actual_fg_mt ?? '—') + ' MT</p>') +
       cancelledActions + '<h3>Downtime</h3>' + (downtime ? '<ul class="plan-downtime-list">' + downtime + '</ul>' : '<p>No downtime recorded.</p>') +
-      (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="date" required></label>' +
-        '<label>Ended (MYT, optional) <input name="ended_at" type="datetime-local"></label><label class="plan-field-wide">Reason <input name="reason" maxlength="300" required data-plan-uppercase></label></div>' +
+      (editable ? '<form id="plan-downtime-form"><div class="plan-fields"><label>Started (MYT) <input name="started_at" type="datetime-local" required></label>' +
+        '<label>Ended (MYT, optional) <input name="ended_at" type="datetime-local"></label><label>Equipment / Location (optional) <input name="equipment" maxlength="120" data-plan-uppercase></label><label>Reason <input name="reason" maxlength="300" required data-plan-uppercase></label></div>' +
         '<div class="actions"><button class="btn ghost" type="submit">Record Downtime</button></div></form>' : '');
     planSetMessage('plan-detail-notice', '');
     $('plan-edit')?.addEventListener('click', () => {
@@ -452,13 +472,13 @@ async function openPlanDetails(id) {
     });
     const downtimeForm = $('plan-downtime-form');
     if (downtimeForm) {
-      downtimeForm.elements.started_at.value = planLocalDate();
+      downtimeForm.elements.started_at.value = new Date(Date.now() + 8 * 3600000).toISOString().slice(0,16);
       downtimeForm.addEventListener('submit', event => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(downtimeForm));
         void runPlanDetailAction(event.submitter, id, async () => {
           const {error} = await cloud.from('production_plan_downtime').insert({
-            plan_id:id, started_at:data.started_at + 'T00:00:00+08:00', start_date_only:true,
+            plan_id:id, started_at:data.started_at + '+08:00', equipment:data.equipment.trim().toUpperCase() || null,
             ended_at:data.ended_at ? data.ended_at + '+08:00' : null, reason:data.reason.trim().toUpperCase()
           });
           if (error) throw error;
@@ -473,6 +493,11 @@ async function openPlanDetails(id) {
         if (!data) throw new Error('This downtime has already ended.');
       });
     }));
+    const focusedStop = $('plan-detail-body').querySelector('.plan-downtime-focused');
+    if (focusedStop) {
+      focusedStop.focus({preventScroll:true});
+      focusedStop.scrollIntoView({block:'center'});
+    }
   } catch (error) {
     if (profile === planProfile && selectedPlan === id && dialog.open) planSetMessage('plan-detail-notice', error.message);
   }
@@ -515,7 +540,7 @@ for (const id of ['plan-form','plan-detail-body']) {
 }
 for (const id of ['plan-calendar','plan-list']) $(id).addEventListener('click', event => {
   const button = event.target.closest('[data-plan-id]');
-  if (button) void openPlanDetails(button.dataset.planId);
+  if (button) void openPlanDetails(button.dataset.planId, button.dataset.downtimeId);
 });
 for (const id of ['plan-month','plan-list-month']) $(id).addEventListener('change', event => {
   if (!event.target.value) event.target.value = planLocalDate().slice(0, 7);
@@ -559,7 +584,7 @@ function dateLabel(day) {
 
 function updateCalendarControls() {
   const weekly = calendarView === 'week';
-  $('plan-calendar-hint').textContent = weekly ? 'Tap a plan to see planned tonnage and details.' : 'Tap a date to see its plans.';
+  $('plan-calendar-hint').textContent = weekly ? 'Tap a plan or downtime card for details.' : 'Tap a date to see its plans.';
   $('plan-month-control').hidden = weekly;
   $('plan-week-range').hidden = !weekly;
   if (weekly) {
@@ -624,22 +649,25 @@ function openPlanDay(day) {
   const data = planMonths.get($('plan-month').value);
   if (!data) return;
   const {plans, downtime} = calendarDayEntries(day, visibleCalendarData(data));
-  const entries = [
-    ...plans.map(plan => ({
-      id:plan.id, line:plan.line, shift:plan.shift, style:planLineClass(plan.line),
-      label:plan.customer + ' · ' + plan.material, detail:fmt(plan.loading_mt) + ' MT planned · ' + plan.status
-    })),
-    ...downtime.map(stop => ({
-      id:stop.plan_id, line:stop.production_plans.line, shift:stop.production_plans.shift, style:'plan-stop',
-      label:stop.reason, detail:stop.ended_at ? 'Downtime' : 'Downtime · Ongoing'
-    }))
-  ];
+  const shiftOrder = ['Day','Both','Night',null];
+  const sections = planningLines.map(line => {
+    const linePlans = plans.filter(plan => plan.line === line)
+      .sort((a, b) => shiftOrder.indexOf(a.shift || null) - shiftOrder.indexOf(b.shift || null));
+    const lineStops = downtime.filter(stop => stop.production_plans.line === line);
+    if (!linePlans.length && !lineStops.length) return '';
+    const planCards = linePlans.map(plan => '<button class="plan-day-entry ' + planLineClass(line) +
+      '" type="button" data-plan-id="' + esc(plan.id) + '"><strong>' + esc(planShiftLabel(plan.shift)) + '</strong><span>' +
+      esc(plan.customer + ' · ' + plan.material) + '</span><small>Target FG: ' + fmt(plan.target_fg_mt) +
+      ' MT' + (plan.shift === 'Both' ? ' · both shifts' : '') + ' · ' + esc(plan.status) + '</small></button>').join('');
+    const stopCards = lineStops.map(stop => '<button class="plan-day-entry plan-stop" type="button" data-plan-id="' +
+      esc(stop.plan_id) + '" data-downtime-id="' + esc(stop.id) + '"><strong>' + esc(stop.reason) + '</strong><span>' +
+      esc(stop.equipment || 'Equipment not recorded') + '</span><small>' + esc(downtimeSummary(stop)) +
+      ' · ' + esc(downtimeStartLabel(stop)) + '</small></button>').join('');
+    return '<section class="plan-day-line"><h3>' + esc(line) + '</h3><div class="plan-day-entries">' +
+      planCards + (stopCards ? '<h4>Downtime</h4>' + stopCards : '') + '</div></section>';
+  }).join('');
   $('plan-day-title').textContent = dateLabel(day);
-  $('plan-day-body').innerHTML = entries.length ? '<div class="plan-day-entries">' + entries.map(entry =>
-    '<button class="plan-day-entry ' + entry.style + '" type="button" data-plan-id="' + esc(entry.id) + '">' +
-    '<strong>' + esc(entry.line + ' · ' + planShiftLabel(entry.shift)) + '</strong><span>' +
-    esc(entry.label) + '</span><small>' + esc(entry.detail) + '</small></button>').join('') +
-    '</div>' : '<p>No plans or downtime for this date with the current filters.</p>';
+  $('plan-day-body').innerHTML = sections || '<p>No plans or downtime for this date with the current filters.</p>';
   $('plan-day-details').showModal();
 }
 
@@ -652,7 +680,7 @@ $('plan-day-body').addEventListener('click', event => {
   const entry = event.target.closest('[data-plan-id]');
   if (!entry) return;
   $('plan-day-details').close();
-  void openPlanDetails(entry.dataset.planId);
+  void openPlanDetails(entry.dataset.planId, entry.dataset.downtimeId);
 });
 
 for (const [id, view] of [['plan-overview-view','month'],['plan-shift-view','week']]) {

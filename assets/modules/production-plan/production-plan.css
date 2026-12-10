@@ -82,3 +82,10 @@ button.plan-overview-cell:hover{background:#f8f5ef}
 .plan-overview-customer{display:flex;align-items:center;gap:4px;box-sizing:border-box}
 .plan-overview-customer-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-overview-customer-more{flex:none;font-size:11px}
+
+.plan-day-line + .plan-day-line{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.plan-day-line h3,.plan-day-line h4{margin:0 0 4px}
+.plan-day-entry{color:var(--text)}
+.plan-downtime-record{padding:8px}
+.plan-downtime-focused{background:#ffedeb;outline:2px solid #d88983;border-radius:6px}
+.plan-fields input[type="datetime-local"]{display:block;inline-size:100%;min-inline-size:0}
