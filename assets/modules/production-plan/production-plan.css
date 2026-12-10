@@ -67,7 +67,6 @@ button.plan-overview-cell:hover{background:#f8f5ef}
 .plan-line-extra-3{background:#f5dcec;border-color:#b87e9f}
 .plan-day-entries{display:grid;gap:8px}
 .plan-day-entry{display:grid;gap:4px;padding:10px;border:1px solid #b9ab9d;border-radius:8px;text-align:left;cursor:pointer}
-#plan-line-settings[hidden]{display:none!important}
 
 .plan-calendar-hint{font-size:14px;color:var(--muted);margin:8px 0}
 .plan-overview-cell{min-height:80px}

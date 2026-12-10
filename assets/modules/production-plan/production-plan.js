@@ -85,7 +85,6 @@ function startProductionPlanning(profile) {
   calendarWeek = planWeekStart(today);
   calendarView = 'month';
   updateCalendarControls();
-  $('plan-line-settings').hidden = !canManagePlans();
   $('plan-month').value = month;
   $('plan-list-month').value = month;
   $('plan-new').hidden = !canManagePlans();
@@ -175,7 +174,6 @@ function renderPlanningLineOptions() {
   picker.innerHTML = '<legend>Compare production lines</legend><button class="btn ghost" id="plan-select-all-lines" type="button">All lines</button>' +
     planningLines.map(code => '<label><input type="checkbox" value="' + esc(code) + '"' +
       (selectedCalendarLines.has(code) ? ' checked' : '') + '> ' + esc(code) + '</label>').join('');
-  $('plan-line-catalog').innerHTML = planningLines.map(code => '<span class="' + planLineClass(code) + '">' + esc(code) + '</span>').join('');
   updateSelectedLineSummary();
 }
 
@@ -679,30 +677,6 @@ $('plan-line-options').addEventListener('click', event => {
   selectedCalendarLines.clear();
   renderPlanningLineOptions();
   renderProductionPlanning();
-});
-
-$('plan-add-line').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (!canManagePlans()) return;
-  const form = event.currentTarget;
-  const code = form.elements.code.value.trim().toUpperCase();
-  const submit = form.querySelector('button[type="submit"]');
-  if (!/^[A-Z][A-Z0-9-]{0,11}$/.test(code)) {
-    planSetMessage('plan-add-line-message', 'Enter a line code such as WL3.');
-    return;
-  }
-  submit.disabled = true;
-  try {
-    const {error} = await cloud.from('production_plan_lines').insert({code});
-    if (error) throw error;
-    form.reset();
-    planSetMessage('plan-add-line-message', code + ' added.');
-    await loadProductionPlans();
-  } catch (error) {
-    planSetMessage('plan-add-line-message', error.code === '23505' ? code + ' already exists.' : error.message);
-  } finally {
-    submit.disabled = false;
-  }
 });
 
 function updatePlanShiftHint() {
