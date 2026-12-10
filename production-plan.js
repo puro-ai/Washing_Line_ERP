@@ -1,5 +1,13 @@
 const planRoles = ['admin', 'supervisor', 'production'];
 const planMonths = new Map();
+const selectedCalendarLines = new Set();
+let planningLines = [];
+let calendarView = 'month';
+let calendarWeek;
+const planWeekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const planReadableDate = new Intl.DateTimeFormat('en-MY', {
+  timeZone:'UTC', day:'numeric', month:'short', year:'numeric'
+});
 const planCustomerColors = ['#e6d6fa', '#ffdab8', '#f8edaa', '#d6f0e2', '#f1cfe4', '#d7e6fb'];
 const planDateFormat = new Intl.DateTimeFormat('en-MY', {
   timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -23,6 +31,11 @@ function planShiftDay(day, offset) {
   return date.toISOString().slice(0, 10);
 }
 
+function planWeekStart(day) {
+  const weekday = new Date(day + 'T00:00:00Z').getUTCDay();
+  return planShiftDay(day, -((weekday + 6) % 7));
+}
+
 function planShiftMonth(month, offset) {
   const date = new Date(month + '-01T00:00:00Z');
   date.setUTCMonth(date.getUTCMonth() + offset);
@@ -31,8 +44,7 @@ function planShiftMonth(month, offset) {
 
 function planMonthBounds(month) {
   const first = month + '-01';
-  const weekday = new Date(first + 'T00:00:00Z').getUTCDay();
-  return [planShiftDay(first, -((weekday + 6) % 7)), planShiftDay(planShiftMonth(month, 1) + '-01', -1)];
+  return [planWeekStart(first), planShiftDay(planShiftMonth(month, 1) + '-01', -1)];
 }
 
 function canManagePlans() {
@@ -52,6 +64,9 @@ function stopProductionPlanning() {
   if (planChannel) void cloud.removeChannel(planChannel);
   planChannel = undefined;
   planMonths.clear();
+  planningLines = [];
+  selectedCalendarLines.clear();
+  $('plan-day-details').close();
   $('plan-calendar').replaceChildren();
   $('plan-list').replaceChildren();
   $('plan-details').close();
@@ -65,7 +80,12 @@ function startProductionPlanning(profile) {
   if (!planRoles.includes(profile.role)) return;
   stopProductionPlanning();
   planProfile = profile;
-  const month = planLocalDate().slice(0, 7);
+  const today = planLocalDate();
+  const month = today.slice(0, 7);
+  calendarWeek = planWeekStart(today);
+  calendarView = 'month';
+  updateCalendarControls();
+  $('plan-line-settings').hidden = !canManagePlans();
   $('plan-month').value = month;
   $('plan-list-month').value = month;
   $('plan-new').hidden = !canManagePlans();
@@ -90,13 +110,13 @@ async function loadProductionPlans() {
   const version = ++planLoadVersion;
   const months = [...new Set([$('plan-month').value, $('plan-list-month').value].filter(Boolean))];
   try {
-    const results = await Promise.all(months.map(async month => {
-      const first = month + '-01';
-      const last = planMonthBounds(month)[1];
-      const from = planShiftDay(first, -6);
-      const until = planShiftDay(last, 7);
+    const [catalog, results] = await Promise.all([
+      cloud.from('production_plan_lines').select('code'),
+      Promise.all(months.map(async month => {
+      const [from, last] = planMonthBounds(month);
+      const until = planShiftDay(planWeekStart(last), 7);
       const [plans, downtime] = await Promise.all([
-        cloud.from('production_plans').select('*').is('deleted_at', null).lte('start_date', last).gte('end_date', first)
+        cloud.from('production_plans').select('*').is('deleted_at', null).lt('start_date', until).gte('end_date', from)
           .order('start_date').order('id'),
         cloud.from('production_plan_downtime').select('*,production_plans!inner(line,customer,shift)')
           .is('production_plans.deleted_at', null)
@@ -105,8 +125,15 @@ async function loadProductionPlans() {
       ]);
       if (plans.error || downtime.error) throw plans.error || downtime.error;
       return [month, {plans:plans.data, downtime:downtime.data}];
-    }));
+      }))
+    ]);
     if (version !== planLoadVersion) return;
+    if (catalog.error) throw catalog.error;
+    const codes = catalog.data.map(row => row.code).sort((a, b) => a.localeCompare(b, 'en', {numeric:true}));
+    if (codes.join('|') !== planningLines.join('|')) {
+      planningLines = codes;
+      renderPlanningLineOptions();
+    }
     planMonths.clear();
     results.forEach(([month, data]) => planMonths.set(month, data));
     planSetMessage('plan-calendar-error', '');
@@ -131,19 +158,65 @@ function planCustomerChip(name) {
 }
 
 function planLineClass(line) {
-  return line === 'WL1' ? 'plan-wl1' : 'plan-wl2';
+  if (line === 'WL1') return 'plan-wl1';
+  if (line === 'WL2') return 'plan-wl2';
+  return 'plan-line-extra-' + (Math.max(0, planningLines.indexOf(line) - 2) % 4);
 }
+
+function renderPlanningLineOptions() {
+  for (const [select, placeholder] of [
+    [$('plan-form').elements.line, 'Select line'], [$('plan-list-line'), 'All lines']
+  ]) {
+    const value = select.value;
+    select.replaceChildren(new Option(placeholder, ''), ...planningLines.map(code => new Option(code, code)));
+    select.value = planningLines.includes(value) ? value : '';
+  }
+  const picker = $('plan-line-options');
+  picker.innerHTML = '<legend>Compare production lines</legend><button class="btn ghost" id="plan-select-all-lines" type="button">All lines</button>' +
+    planningLines.map(code => '<label><input type="checkbox" value="' + esc(code) + '"' +
+      (selectedCalendarLines.has(code) ? ' checked' : '') + '> ' + esc(code) + '</label>').join('');
+  $('plan-line-catalog').innerHTML = planningLines.map(code => '<span class="' + planLineClass(code) + '">' + esc(code) + '</span>').join('');
+  updateSelectedLineSummary();
+}
+
+function updateSelectedLineSummary() {
+  $('plan-line-summary').textContent = [...selectedCalendarLines].join(', ') || 'All lines';
+}
+
+function visibleCalendarData(data) {
+  const customer = $('plan-customer').value;
+  const matches = item => (!customer || item.customer === customer) &&
+    (!selectedCalendarLines.size || selectedCalendarLines.has(item.line));
+  return {
+    plans:data.plans.filter(plan => plan.status !== 'Cancelled' && matches(plan)),
+    downtime:data.downtime.filter(stop => matches(stop.production_plans))
+  };
+}
+
+function planCalendarDates(stop) {
+  return [
+    planLocalDate(new Date(stop.started_at)),
+    stop.ended_at ? planLocalDate(new Date(Date.parse(stop.ended_at) - 1)) : planLocalDate()
+  ];
+}
+
 
 function renderProductionPlanning() {
   const calendar = planMonths.get($('plan-month').value);
   if (calendar) {
     planCustomerOptions($('plan-customer'), calendar.plans.map(p => p.customer).concat(calendar.downtime.map(d => d.production_plans.customer)));
-    renderPlanCalendar($('plan-month').value, calendar);
+    const month = $('plan-month').value;
+    const visible = visibleCalendarData(calendar);
+    if (calendarView === 'month') renderMonthOverview(month, visible);
+    else renderPlanCalendar(calendarWeek, visible);
   }
   const listing = planMonths.get($('plan-list-month').value);
   if (listing) {
-    planCustomerOptions($('plan-list-customer'), listing.plans.map(p => p.customer));
-    renderPlanList(listing.plans);
+    const month = $('plan-list-month').value;
+    const last = planMonthBounds(month)[1];
+    const plans = listing.plans.filter(plan => plan.start_date <= last && plan.end_date >= month + '-01');
+    planCustomerOptions($('plan-list-customer'), plans.map(plan => plan.customer));
+    renderPlanList(plans);
   }
 }
 
@@ -160,39 +233,33 @@ function calculatePlanTracks(events) {
   return tracks.length ? tracks : [[]];
 }
 
-function renderPlanCalendar(month, data) {
-  const line = $('plan-line').value;
-  const customer = $('plan-customer').value;
-  const plans = data.plans.filter(p => p.status !== 'Cancelled' && (!customer || p.customer === customer));
-  const downtime = data.downtime.filter(d => !customer || d.production_plans.customer === customer);
-  const [firstWeek, last] = planMonthBounds(month);
+function renderPlanCalendar(week, {plans,downtime}) {
   const today = planLocalDate();
+  const dates = planWeekdays.map((_, i) => planShiftDay(week, i));
+  const lines = planningLines.filter(code => !selectedCalendarLines.size || selectedCalendarLines.has(code));
   let html = '<div class="plan-calendar"><div class="plan-week plan-week-heading"><span></span>';
-  for (const label of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) html += '<span class="plan-day">' + label + '</span>';
+  for (const [index, day] of dates.entries()) {
+    html += '<span class="plan-day' + (day === today ? ' plan-day-today' : '') + '">' +
+      planWeekdays[index] + ' ' + Number(day.slice(8)) + '</span>';
+  }
   html += '</div>';
-  for (let week = firstWeek; week <= last; week = planShiftDay(week, 7)) {
-    const dates = Array.from({length:7}, (_, i) => planShiftDay(week, i));
-    let row = 1;
-    html += '<div class="plan-week"><span></span>';
-    for (const day of dates) {
-      const style = day.slice(0, 7) !== month ? ' plan-outside' : day === today ? ' plan-day-today' : '';
-      html += '<span class="plan-day' + style + '">' + Number(day.slice(8)) + (day === today ? '<span class="plan-today-label">Today</span>' : '') + '</span>';
-    }
-    const lanes = (line ? [line] : ['WL1','WL2']).flatMap(lane =>
+  {
+    let row = 0;
+    html += '<div class="plan-week">';
+    const lanes = lines.flatMap(lane =>
       ['Day','Night',null].map(shift => ({lane,shift})));
     for (const {lane,shift} of lanes) {
       const events = [];
       for (const plan of plans.filter(p => p.line === lane && (p.shift || null) === shift)) {
-        const occupied = dates.map((day, i) => day >= plan.start_date && day <= plan.end_date && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
+        const occupied = dates.map((day, i) => day >= plan.start_date && day <= plan.end_date ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
         events.push({start:occupied[0], end:occupied.at(-1), id:plan.id, style:planLineClass(lane),
           content:planCustomerChip(plan.customer) + ' · ' + esc(plan.material) + ' · ' + fmt(plan.loading_mt) + ' MT',
           title:lane + ' ' + planShiftLabel(shift) + ' · ' + plan.customer + ' · ' + plan.material + ' · ' + fmt(plan.loading_mt) + ' MT loading'});
       }
       for (const stop of downtime.filter(d => d.production_plans.line === lane && (d.production_plans.shift || null) === shift)) {
-        const start = planLocalDate(new Date(stop.started_at));
-        const finish = stop.ended_at ? planLocalDate(new Date(new Date(stop.ended_at).getTime() - 1)) : today;
-        const occupied = dates.map((day, i) => day >= start && day <= finish && day.slice(0, 7) === month ? i : -1).filter(i => i >= 0);
+        const [start, finish] = planCalendarDates(stop);
+        const occupied = dates.map((day, i) => day >= start && day <= finish ? i : -1).filter(i => i >= 0);
         if (!occupied.length) continue;
         const label = !stop.ended_at ? 'Downtime · Ongoing' : stop.start_date_only ? 'Downtime' :
           'Downtime ' + fmt((Date.parse(stop.ended_at) - Date.parse(stop.started_at)) / 3600000) + ' h';
@@ -246,6 +313,7 @@ function showPlanForm(plan) {
   if (!canManagePlans()) return;
   const form = $('plan-form');
   form.reset();
+  form.elements.line.value = '';
   editingPlan = plan;
   $('plan-form-title').textContent = plan ? 'Edit Production Plan' : 'Create Production Plan';
   $('plan-list-panel').hidden = true;
@@ -289,6 +357,8 @@ async function saveProductionPlan(event) {
       if (error) throw error;
     }
     $('plan-month').value = month;
+    calendarWeek = planWeekStart(values.start_date);
+    updateCalendarControls();
     $('plan-list-month').value = month;
     showPlanList();
     planSetMessage('plan-notice', 'Plan saved.');
@@ -447,11 +517,20 @@ for (const id of ['plan-calendar','plan-list']) $(id).addEventListener('click', 
 });
 for (const id of ['plan-month','plan-list-month']) $(id).addEventListener('change', event => {
   if (!event.target.value) event.target.value = planLocalDate().slice(0, 7);
+  if (event.target.id === 'plan-month') calendarWeek = planWeekStart(event.target.value + '-01');
   void loadProductionPlans();
 });
-for (const id of ['plan-line','plan-customer','plan-list-line','plan-list-customer','plan-status']) $(id).addEventListener('change', renderProductionPlanning);
+for (const id of ['plan-customer','plan-list-line','plan-list-customer','plan-status']) $(id).addEventListener('change', renderProductionPlanning);
 for (const [id, offset] of [['plan-prev',-1],['plan-next',1]]) $(id).addEventListener('click', () => {
-  $('plan-month').value = planShiftMonth($('plan-month').value, offset);
+  if (calendarView === 'week') {
+    calendarWeek = planShiftDay(calendarWeek, offset * 7);
+    const thursday = planShiftDay(calendarWeek, 3);
+    $('plan-month').value = thursday.slice(0, 7);
+  } else {
+    $('plan-month').value = planShiftMonth($('plan-month').value, offset);
+    calendarWeek = planWeekStart($('plan-month').value + '-01');
+  }
+  updateCalendarControls();
   void loadProductionPlans();
 });
 
@@ -464,7 +543,154 @@ function updatePlanClock() {
 
 $('plan-today').addEventListener('click', async () => {
   updatePlanClock();
-  $('plan-month').value = planLocalDate().slice(0, 7);
+  const today = planLocalDate();
+  $('plan-month').value = today.slice(0, 7);
+  calendarWeek = planWeekStart(today);
+  updateCalendarControls();
   await loadProductionPlans();
   $('plan-calendar').querySelector('.plan-day-today')?.scrollIntoView({block:'nearest', inline:'nearest'});
+});
+
+function dateLabel(day) {
+  return planReadableDate.format(new Date(day + 'T00:00:00Z'));
+}
+
+function updateCalendarControls() {
+  const weekly = calendarView === 'week';
+  $('plan-month-control').hidden = weekly;
+  $('plan-week-range').hidden = !weekly;
+  if (weekly) {
+    $('plan-week-range').textContent = dateLabel(calendarWeek) + ' – ' + dateLabel(planShiftDay(calendarWeek, 6));
+  }
+  for (const [id, active] of [['plan-overview-view', !weekly], ['plan-shift-view', weekly]]) {
+    $(id).setAttribute('aria-pressed', active);
+    $(id).className = active ? 'btn primary' : 'btn ghost';
+  }
+  $('plan-prev').setAttribute('aria-label', weekly ? 'Previous week' : 'Previous month');
+  $('plan-next').setAttribute('aria-label', weekly ? 'Next week' : 'Next month');
+}
+
+function calendarDayEntries(day, data) {
+  const plans = data.plans.filter(plan => plan.start_date <= day && day <= plan.end_date);
+  const downtime = data.downtime.filter(stop => {
+    const [start, finish] = planCalendarDates(stop);
+    return start <= day && day <= finish;
+  });
+  return {plans, downtime};
+}
+
+function renderMonthOverview(month, data) {
+  const [firstWeek, last] = planMonthBounds(month);
+  const today = planLocalDate();
+  let html = '<div class="plan-month-grid">' + planWeekdays.map(day =>
+    '<span class="plan-overview-weekday">' + day + '</span>').join('');
+  for (let day = firstWeek; day <= planShiftDay(planWeekStart(last), 6); day = planShiftDay(day, 1)) {
+    const date = Number(day.slice(8));
+    if (day.slice(0, 7) !== month) {
+      html += '<span class="plan-overview-cell plan-outside">' + date + '</span>';
+      continue;
+    }
+    const {plans, downtime} = calendarDayEntries(day, data);
+    const grouped = new Map();
+    for (const plan of plans) {
+      if (!grouped.has(plan.line)) grouped.set(plan.line, new Set());
+      grouped.get(plan.line).add(plan.shift || null);
+    }
+    const lines = planningLines.filter(code => grouped.has(code));
+    const badges = lines.slice(0, 2).map(code => {
+      const shifts = grouped.get(code);
+      const label = ['Day','Night',null].filter(shift => shifts.has(shift)).map(shift => shift ? shift[0] : 'U').join('/');
+      return '<span class="plan-overview-badge ' + planLineClass(code) + '">' + esc(code) + ' · ' + label + '</span>';
+    }).join('');
+    const extra = lines.length > 2 ? '<span class="plan-overview-extra">+' + (lines.length - 2) + ' lines</span>' : '';
+    const stopBadge = downtime.length ? '<span class="plan-overview-badge plan-stop">Downtime</span>' : '';
+    html += '<button type="button" class="plan-overview-cell' + (day === today ? ' plan-day-today' : '') +
+      '" data-plan-day="' + day + '" aria-label="' + esc(dateLabel(day)) + ', ' + plans.length + ' plans, ' + downtime.length + ' downtime records">' +
+      '<strong>' + date + (day === today ? '<span class="plan-today-label">Today</span>' : '') +
+      '</strong>' + badges + extra + stopBadge + '</button>';
+  }
+  $('plan-calendar').innerHTML = html + '</div>';
+}
+
+function openPlanDay(day) {
+  const data = planMonths.get($('plan-month').value);
+  if (!data) return;
+  const {plans, downtime} = calendarDayEntries(day, visibleCalendarData(data));
+  const entries = [
+    ...plans.map(plan => ({
+      id:plan.id, line:plan.line, shift:plan.shift, style:planLineClass(plan.line),
+      label:plan.customer + ' · ' + plan.material, detail:fmt(plan.loading_mt) + ' MT planned · ' + plan.status
+    })),
+    ...downtime.map(stop => ({
+      id:stop.plan_id, line:stop.production_plans.line, shift:stop.production_plans.shift, style:'plan-stop',
+      label:stop.reason, detail:stop.ended_at ? 'Downtime' : 'Downtime · Ongoing'
+    }))
+  ];
+  $('plan-day-title').textContent = dateLabel(day);
+  $('plan-day-body').innerHTML = entries.length ? '<div class="plan-day-entries">' + entries.map(entry =>
+    '<button class="plan-day-entry ' + entry.style + '" type="button" data-plan-id="' + esc(entry.id) + '">' +
+    '<strong>' + esc(entry.line + ' · ' + planShiftLabel(entry.shift)) + '</strong><span>' +
+    esc(entry.label) + '</span><small>' + esc(entry.detail) + '</small></button>').join('') +
+    '</div>' : '<p>No plans or downtime for this date with the current filters.</p>';
+  $('plan-day-details').showModal();
+}
+
+$('plan-calendar').addEventListener('click', event => {
+  const day = event.target.closest('[data-plan-day]');
+  if (day) openPlanDay(day.dataset.planDay);
+});
+$('plan-day-close').addEventListener('click', () => $('plan-day-details').close());
+$('plan-day-body').addEventListener('click', event => {
+  const entry = event.target.closest('[data-plan-id]');
+  if (!entry) return;
+  $('plan-day-details').close();
+  void openPlanDetails(entry.dataset.planId);
+});
+
+for (const [id, view] of [['plan-overview-view','month'],['plan-shift-view','week']]) {
+  $(id).addEventListener('click', () => {
+    if (view === calendarView) return;
+    calendarView = view;
+    updateCalendarControls();
+    renderProductionPlanning();
+  });
+}
+
+$('plan-line-options').addEventListener('change', event => {
+  const checkbox = event.target;
+  if (checkbox.type !== 'checkbox') return;
+  if (checkbox.checked) selectedCalendarLines.add(checkbox.value);
+  else selectedCalendarLines.delete(checkbox.value);
+  updateSelectedLineSummary();
+  renderProductionPlanning();
+});
+$('plan-line-options').addEventListener('click', event => {
+  if (event.target.id !== 'plan-select-all-lines') return;
+  selectedCalendarLines.clear();
+  renderPlanningLineOptions();
+  renderProductionPlanning();
+});
+
+$('plan-add-line').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!canManagePlans()) return;
+  const form = event.currentTarget;
+  const code = form.elements.code.value.trim().toUpperCase();
+  const submit = form.querySelector('button[type="submit"]');
+  if (!/^[A-Z][A-Z0-9-]{0,11}$/.test(code)) {
+    planSetMessage('plan-add-line-message', 'Enter a line code such as WL3.');
+    return;
+  }
+  submit.disabled = true;
+  try {
+    const {error} = await cloud.from('production_plan_lines').insert({code});
+    if (error) throw error;
+    form.reset();
+    planSetMessage('plan-add-line-message', code + ' added.');
+    await loadProductionPlans();
+  } catch (error) {
+    planSetMessage('plan-add-line-message', error.code === '23505' ? code + ' already exists.' : error.message);
+  } finally {
+    submit.disabled = false;
+  }
 });

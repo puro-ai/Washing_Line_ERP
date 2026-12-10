@@ -45,3 +45,26 @@
 .plan-today-label{display:inline-block;margin-left:4px;font-size:11px;vertical-align:middle}
 .plan-day-current-column{box-shadow:inset 2px 0 #b1cee9,inset -2px 0 #b1cee9}
 .plan-bar{white-space:normal;overflow-wrap:anywhere}
+
+.plan-week-range{align-self:center;font-weight:700}
+.plan-line-picker{position:relative;align-self:end}
+.plan-line-picker summary{cursor:pointer;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff}
+#plan-line-summary{font-weight:700}
+.plan-line-picker fieldset{position:absolute;z-index:5;min-width:190px;max-height:290px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 18px #3c2e191d}
+.plan-line-picker fieldset label{display:flex;align-items:center;padding:5px 2px}
+.plan-line-picker input[type="checkbox"]{width:20px;min-width:0;min-height:20px;accent-color:#69462c}
+.plan-month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:445px}
+.plan-overview-weekday{background:#f5efe7;font-weight:750;padding:7px;text-align:center}
+.plan-overview-cell{display:flex;min-width:0;min-height:105px;flex-direction:column;align-items:flex-start;gap:4px;padding:7px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff;color:inherit;text-align:left}
+button.plan-overview-cell{cursor:pointer}
+button.plan-overview-cell:hover{background:#f8f5ef}
+.plan-overview-cell.plan-outside{color:var(--muted);background:#fbfaf7}
+.plan-overview-cell.plan-day-today{color:#174a79}
+.plan-overview-badge,.plan-overview-extra{display:block;max-width:100%;padding:2px 5px;border-radius:5px;font-size:12px;overflow-wrap:anywhere}
+.plan-line-extra-0{background:#eadbfd;border-color:#a17ac3}
+.plan-line-extra-1{background:#ffe4cf;border-color:#c88854}
+.plan-line-extra-2{background:#fff2bd;border-color:#b09a43}
+.plan-line-extra-3{background:#f5dcec;border-color:#b87e9f}
+.plan-day-entries{display:grid;gap:8px}
+.plan-day-entry{display:grid;gap:4px;padding:10px;border:1px solid #b9ab9d;border-radius:8px;text-align:left;cursor:pointer}
+#plan-line-settings[hidden]{display:none!important}
