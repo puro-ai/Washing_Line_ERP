@@ -79,3 +79,7 @@ button.plan-overview-cell:hover{background:#f8f5ef}
 .plan-bar small{color:#394554;font-size:11px}
 #plan-form input[type="date"]{display:block;box-sizing:border-box;inline-size:100%;min-inline-size:0}
 #plan-both-note{font-weight:400;color:var(--muted)}
+
+.plan-overview-customer{display:flex;align-items:center;gap:4px;box-sizing:border-box}
+.plan-overview-customer-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-overview-customer-more{flex:none;font-size:11px}

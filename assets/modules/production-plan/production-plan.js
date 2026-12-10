@@ -599,22 +599,23 @@ function renderMonthOverview(month, data) {
     const grouped = new Map();
     for (const plan of plans) {
       if (!grouped.has(plan.line)) grouped.set(plan.line, new Set());
-      const shifts = grouped.get(plan.line);
-      if (plan.shift === 'Both') {
-        shifts.add('Day');
-        shifts.add('Night');
-      } else shifts.add(plan.shift || null);
+      grouped.get(plan.line).add(plan.customer);
     }
     const lines = planningLines.filter(code => grouped.has(code));
     const badges = lines.slice(0, 2).map(code => {
-      const shifts = grouped.get(code);
-      const label = ['Day','Night',null].filter(shift => shifts.has(shift)).map(shift => shift || 'Unassigned').join(' + ');
-      return '<span class="plan-overview-badge ' + planLineClass(code) + '">' + esc(code) + ' · ' + label + '</span>';
+      const customers = [...grouped.get(code)].sort((a, b) => a.localeCompare(b));
+      const label = code + ' · ' + customers.join(', ');
+      return '<span class="plan-overview-badge plan-overview-customer ' + planLineClass(code) +
+        '" title="' + esc(label) + '"><span class="plan-overview-customer-name">' + esc(code + ' · ' + customers[0]) +
+        '</span>' + (customers.length > 1 ? '<span class="plan-overview-customer-more">+' +
+          (customers.length - 1) + '</span>' : '') + '</span>';
     }).join('');
     const extra = lines.length > 2 ? '<span class="plan-overview-extra">+' + (lines.length - 2) + ' lines</span>' : '';
     const stopBadge = downtime.length ? '<span class="plan-overview-badge plan-stop">Downtime</span>' : '';
+    const customerSummary = lines.map(code => code + ': ' + [...grouped.get(code)].sort().join(', ')).join('; ');
     html += '<button type="button" class="plan-overview-cell' + (day === today ? ' plan-day-today' : '') +
-      '" data-plan-day="' + day + '" aria-label="' + esc(dateLabel(day)) + ', ' + plans.length + ' plans, ' + downtime.length + ' downtime records">' +
+      '" data-plan-day="' + day + '" aria-label="' + esc(dateLabel(day) + ', ' + plans.length + ' plans, ' + downtime.length + ' downtime records' +
+        (customerSummary ? '. ' + customerSummary : '')) + '">' +
       '<strong>' + date + (day === today ? '<span class="plan-today-label">Today</span>' : '') +
       '</strong>' + badges + extra + stopBadge + '</button>';
   }
